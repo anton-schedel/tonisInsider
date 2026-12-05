@@ -11,6 +11,9 @@ import { anyRunning } from "../lib/livePoints.ts";
 import { loadSnapshot } from "../lib/snapshotServer.ts";
 import { loadKbHistory } from "../lib/kbHistoryServer.ts";
 import { cardFor, myTeamData } from "../lib/myTeam.ts";
+import { later } from "../lib/http.ts";
+import { scoutOwner } from "../lib/scout.ts";
+import { keepSquad } from "../lib/pushSquad.ts";
 import TeamSummary from "../components/TeamSummary.astro";
 
 export const prerender = false;
@@ -23,6 +26,8 @@ const { data, signedOut, error } = await myTeamData({
   snapshot: () => loadSnapshot(Astro.url), history: () => loadKbHistory(Astro.url),
 });
 const { leagues, league, players, starterCount, points, cardNews, summary } = data;
+// For the push notifications: who this account hears news about (kept after the page is out).
+later(Astro.locals)(scoutOwner(Astro.cookies, env.CREDENTIALS_KEY).then((owner) => keepSquad(env.COMMENTS, owner, players)));
 // The XI's Kickbase points this matchday, once one of its matches has started (updated live, script below).
 const started = players.slice(0, starterCount).some((p) => p.kickbase.live?.state);
 const running = anyRunning(players.map((p) => p.kickbase.live), Date.now());

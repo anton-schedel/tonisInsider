@@ -1,8 +1,9 @@
 import type { Article, Lineup } from "../../scraper/types.ts";
 import { confirmedLineup } from "./lineupNews.ts";
 import { nameMatches, normalize } from "./match.ts";
+import { sendWeb, type VapidKey, type WebSubscription } from "./webPush.ts";
 
-// Push notifications for the iOS app: a phone hears about news on its owner's players (the Kickbase squad and the
+// Push notifications for the iOS app and, in the browser, for the website (webPush.ts): a phone or browser hears about news on its owner's players (the Kickbase squad and the
 // scout list) and, when a club's lineup is confirmed, which of them start. Sent by the Worker's minute cron when a
 // build brings a post nobody was told about yet (src/worker.ts), through Apple's push service.
 
@@ -204,12 +205,19 @@ export const FRESH_MS = 2 * 3600_000;
 /** The feed last worked through, per Worker isolate: an unchanged one costs no database read. */
 const seen = { generatedAt: "" };
 
+/** A browser as push_web has it. */
+export type Browser = WebSubscription & { owner: string; origin: string; news: boolean; lineups: boolean };
+
+/** Who can be sent to: the app's phones need Apple's key, the browsers ours. Without either there is nothing to do. */
+export type Channels = { apns?: Apns; vapid?: VapidKey };
+
 /**
- * One look: tells the phones about posts nobody was told about yet. The first look ever only notes what is there.
- * Returns how many notifications Apple took.
+ * One look: tells the phones and browsers about posts nobody was told about yet. The first look ever only notes
+ * what is there. Returns how many notifications were taken.
  */
-export async function pushRound(input: { db: Db; feed: () => Promise<PushFeed | undefined>; apns: Apns; fetchFn?: Fetch; now?: number }): Promise<number> {
-  const { db, apns } = input;
+export async function pushRound(input: { db: Db; feed: () => Promise<PushFeed | undefined>; fetchFn?: Fetch; now?: number } & Channels): Promise<number> {
+  const { db, apns, vapid } = input;
+  if (!apns && !vapid) return 0;
   const fetchFn = input.fetchFn ?? fetch;
   const now = input.now ?? Date.now();
   const feed = await input.feed();
@@ -229,28 +237,40 @@ export async function pushRound(input: { db: Db; feed: () => Promise<PushFeed | 
   const posts = any.results.length ? fresh.filter((p) => now - Date.parse(p.publishedAt) < FRESH_MS) : [];
   if (!posts.length) return 0;
 
-  const devices = (await db.prepare("SELECT token, owner, sandbox, news, lineups FROM push_devices").all<{ token: string; owner: string; sandbox: number; news: number; lineups: number }>()).results
-    .map((d): Device => ({ token: d.token, owner: d.owner, sandbox: !!d.sandbox, news: !!d.news, lineups: !!d.lineups }));
-  if (!devices.length) return 0;
+  const [phones, browsers] = await Promise.all([
+    apns ? db.prepare("SELECT token, owner, sandbox, news, lineups FROM push_devices").all<{ token: string; owner: string; sandbox: number; news: number; lineups: number }>() : { results: [] },
+    vapid ? db.prepare("SELECT endpoint, owner, p256dh, auth, origin, news, lineups FROM push_web").all<{ endpoint: string; owner: string; p256dh: string; auth: string; origin: string; news: number; lineups: number }>() : { results: [] },
+  ]);
+  const devices = phones.results.map((d): Device => ({ token: d.token, owner: d.owner, sandbox: !!d.sandbox, news: !!d.news, lineups: !!d.lineups }));
+  const webs = browsers.results.map((b): Browser => ({ ...b, news: !!b.news, lineups: !!b.lineups }));
+  if (!devices.length && !webs.length) return 0;
+  const owners = JSON.stringify([...new Set([...devices, ...webs].map((d) => d.owner))]);
   const [scout, squad] = await Promise.all([
-    db.prepare("SELECT owner, player_id FROM scout WHERE owner IN (SELECT owner FROM push_devices)").all<{ owner: string; player_id: number }>(),
-    db.prepare("SELECT owner, name, club_id, li_id FROM push_squad WHERE owner IN (SELECT owner FROM push_devices)").all<{ owner: string; name: string; club_id: number; li_id: number | null }>(),
+    db.prepare("SELECT owner, player_id FROM scout WHERE owner IN (SELECT value FROM json_each(?))").bind(owners).all<{ owner: string; player_id: number }>(),
+    db.prepare("SELECT owner, name, club_id, li_id FROM push_squad WHERE owner IN (SELECT value FROM json_each(?))").bind(owners).all<{ owner: string; name: string; club_id: number; li_id: number | null }>(),
   ]);
   const watchers = new Map<string, Watcher>();
   const watcher = (owner: string) => watchers.get(owner) ?? watchers.set(owner, { scout: [], squad: [] }).get(owner)!;
   for (const r of scout.results) watcher(r.owner).scout.push(r.player_id);
   for (const r of squad.results) watcher(r.owner).squad.push({ name: r.name, clubId: r.club_id, ...(r.li_id ? { liId: r.li_id } : {}) });
 
-  const jobs = posts.flatMap((post) => devices.flatMap((device) => {
+  const toPhones = posts.flatMap((post) => devices.flatMap((device) => {
     const notice = noticeFor(post, device, watcher(device.owner), feed.names);
     return notice ? [{ device, notice }] : [];
   }));
-  if (!jobs.length) return 0;
-  const bearer = await apnsToken(apns, now);
-  const results = await Promise.all(jobs.map(async (j) => ({ token: j.device.token, sent: await sendNotice(fetchFn, apns, bearer, j.device, j.notice) })));
-  const gone = [...new Set(results.filter((r) => r.sent === "gone").map((r) => r.token))];
-  if (gone.length) await db.prepare("DELETE FROM push_devices WHERE token IN (SELECT value FROM json_each(?))").bind(JSON.stringify(gone)).run();
-  return results.filter((r) => r.sent === "sent").length;
+  const toBrowsers = posts.flatMap((post) => webs.flatMap((browser) => {
+    const notice = noticeFor(post, browser, watcher(browser.owner), feed.names);
+    return notice ? [{ browser, notice }] : [];
+  }));
+  const bearer = apns && toPhones.length ? await apnsToken(apns, now) : "";
+  const [phoneResults, browserResults] = await Promise.all([
+    Promise.all(toPhones.map(async (j) => ({ id: j.device.token, sent: await sendNotice(fetchFn, apns!, bearer, j.device, j.notice) }))),
+    Promise.all(toBrowsers.map(async (j) => ({ id: j.browser.endpoint, sent: await sendWeb(fetchFn, vapid!, j.browser.origin, j.browser, j.notice, now) }))),
+  ]);
+  const gone = (results: { id: string; sent: Sent }[]) => JSON.stringify([...new Set(results.filter((r) => r.sent === "gone").map((r) => r.id))]);
+  if (phoneResults.some((r) => r.sent === "gone")) await db.prepare("DELETE FROM push_devices WHERE token IN (SELECT value FROM json_each(?))").bind(gone(phoneResults)).run();
+  if (browserResults.some((r) => r.sent === "gone")) await db.prepare("DELETE FROM push_web WHERE endpoint IN (SELECT value FROM json_each(?))").bind(gone(browserResults)).run();
+  return [...phoneResults, ...browserResults].filter((r) => r.sent === "sent").length;
 }
 
 /** For tests: forget the feed last worked through. */

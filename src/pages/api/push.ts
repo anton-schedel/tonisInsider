@@ -3,6 +3,7 @@ import { env } from "cloudflare:workers";
 import { isSameOrigin } from "../../lib/session.ts";
 import { scoutOwner } from "../../lib/scout.ts";
 import { isDeviceToken } from "../../lib/push.ts";
+import { forgetUnwatchedSquad } from "../../lib/pushSquad.ts";
 import { json, notAllowed, readJson } from "../../lib/http.ts";
 
 export const prerender = false;
@@ -25,7 +26,7 @@ export const POST: APIRoute = async ({ request, cookies }) => {
   if (!owner || (!news && !lineups)) {
     await db.prepare("DELETE FROM push_devices WHERE token = ?").bind(token).run();
     // A squad nobody is told about isn't kept.
-    if (owner) await db.prepare("DELETE FROM push_squad WHERE owner = ? AND NOT EXISTS (SELECT 1 FROM push_devices WHERE owner = ?)").bind(owner, owner).run();
+    if (owner) await forgetUnwatchedSquad(db, owner);
     return json({ news: false, lineups: false, ...(owner ? {} : { account: false }) });
   }
   await db.prepare(

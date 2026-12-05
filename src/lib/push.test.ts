@@ -217,6 +217,33 @@ describe("pushRound", () => {
     expect((t.raw.prepare("SELECT token FROM push_devices ORDER BY token").all() as { token: string }[]).map((r) => r.token)).toEqual(["cc"]);
   });
 
+  it("tells browsers the same way, each by its own push service, and does nothing without a key", async () => {
+    const t = setup();
+    t.raw.exec(readFileSync(new URL("../../migrations/0010_push_web.sql", import.meta.url), "utf8"));
+    const pair = (await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"])) as CryptoKeyPair;
+    const p256dh = Buffer.from((await crypto.subtle.exportKey("raw", pair.publicKey)) as ArrayBuffer).toString("base64url");
+    const insert = t.raw.prepare("INSERT INTO push_web (endpoint, owner, p256dh, auth, origin, news, lineups, updated_at) VALUES (?, ?, ?, ?, 'https://example.org', ?, 1, 'x')");
+    insert.run("https://fcm.googleapis.com/fcm/send/anna", "anna", p256dh, Buffer.alloc(16, 1).toString("base64url"), 1);
+    insert.run("https://web.push.apple.com/cleo", "cleo", p256dh, Buffer.alloc(16, 2).toString("base64url"), 1);
+    const signing = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])) as CryptoKeyPair;
+    const jwk = await crypto.subtle.exportKey("jwk", signing.privateKey);
+    const vapid = { kty: "EC" as const, crv: "P-256" as const, x: jwk.x!, y: jwk.y!, d: jwk.d! };
+    const urls: string[] = [];
+    const fetchFn = async (url: string) => { urls.push(url); return new Response(null, { status: url.includes("web.push.apple.com") ? 410 : 201 }); };
+    const fresh = (id: number, club = bayern): PushPost => ({ ...news, id, club, publishedAt: "2026-12-05T13:59:00.000Z" });
+
+    expect(await pushRound({ db: t.db, fetchFn, now: NOW, feed: async () => feedOf([fresh(600)], "g1") })).toBe(0);
+    expect(await pushRound({ db: t.db, vapid, fetchFn, now: NOW, feed: async () => feedOf([{ ...news, id: 400 }], "g1") })).toBe(0);
+    // Only browsers: the phones aren't even asked for. Anna scouts Olise; Cleo has nobody at Bayern.
+    expect(await pushRound({ db: t.db, vapid, fetchFn, now: NOW, feed: async () => feedOf([fresh(601)], "g2") })).toBe(1);
+    expect(urls).toEqual(["https://fcm.googleapis.com/fcm/send/anna"]);
+    // A browser that unsubscribed is forgotten.
+    t.raw.exec("INSERT INTO scout (owner, player_id, added_at) VALUES ('cleo', 77, 'x')");
+    // With both keys: the three phones (Anna's, Ben's, now Cleo's too) and Anna's browser; Cleo's browser is gone.
+    expect(await pushRound({ db: t.db, vapid, apns, fetchFn, now: NOW, feed: async () => feedOf([fresh(602)], "g3") })).toBe(4);
+    expect((t.raw.prepare("SELECT owner FROM push_web").all() as { owner: string }[]).map((r) => r.owner)).toEqual(["anna"]);
+  });
+
   it("does nothing without a feed", async () => {
     const t = setup();
     expect(await pushRound({ db: t.db, apns, fetchFn: t.fetchFn, now: NOW, feed: async () => undefined })).toBe(0);

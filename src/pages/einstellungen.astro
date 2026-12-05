@@ -25,6 +25,22 @@ const errors: Record<string, string> = {
     </div>
   </section>
 
+  {/* Push notifications in this browser (src/lib/webPush.ts). Hidden where the browser can't (the script below). */}
+  <section class="mb-8" id="mitteilungen" data-push hidden>
+    <h2 class="mb-3 text-[15px] font-semibold">Mitteilungen</h2>
+    <div class="flex flex-col gap-3" data-push-switches>
+      <label class="push-row">
+        <span><span class="block text-[15px]">News zu deinen Spielern</span><span class="block text-[13px] text-muted">Aus deinem Kickbase-Team und von deiner Scoutingliste.</span></span>
+        <input type="checkbox" class="switch" data-push-kind="news" />
+      </label>
+      <label class="push-row">
+        <span><span class="block text-[15px]">Aufstellungen</span><span class="block text-[13px] text-muted">Sobald eine Startelf feststeht: wer von deinen Spielern beginnt.</span></span>
+        <input type="checkbox" class="switch" data-push-kind="lineups" />
+      </label>
+    </div>
+    <p class="mt-3 text-[13px] text-muted" data-push-note hidden></p>
+  </section>
+
   <section class="mb-8" id="kickbase">
     <h2 class="mb-1 text-[15px] font-semibold">Kickbase</h2>
     <div data-kb-in class="hidden">
@@ -60,6 +76,11 @@ const errors: Record<string, string> = {
     </form>
     <p class="mt-3 text-xs text-muted">Passwörter bleiben verschlüsselt nur in deinem Browser. Auf dem Server wird nichts gespeichert. Die beiden Konten sind unabhängig.</p>
   </section>
+
+  <script>
+    import { pushSettings } from "../lib/pushClient.ts";
+    document.addEventListener("astro:page-load", () => void pushSettings(document));
+  </script>
 
   <script is:inline>
     // Fresh load: fill in accounts and theme before the first paint (Base.astro; navigations do it before the swap).
