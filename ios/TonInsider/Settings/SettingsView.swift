@@ -106,7 +106,7 @@ private struct PushSettings: View {
                 }
             }
         }
-        .tint(Color.tiGreen)
+        .toggleStyle(.site)
         .disabled(!signedIn)
     }
 

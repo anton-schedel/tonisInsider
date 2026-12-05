@@ -98,6 +98,45 @@ struct EmptyNote: View {
     }
 }
 
+/// The site's switch (.switch in global.css): on, it is the one accent like the primary button, black in light and
+/// white in dark, with the knob in the page's colour; off, a quiet grey track with a white knob. The system's own
+/// switch can't do that: its knob stays white, which on a white track is no knob at all.
+struct SiteToggleStyle: ToggleStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 16) {
+            configuration.label
+            Spacer(minLength: 0)
+            Capsule()
+                .fill(configuration.isOn ? AnyShapeStyle(Color.tiForeground) : AnyShapeStyle(Color(light: 0x787880, dark: 0x787880).opacity(colorScheme == .dark ? 0.32 : 0.16)))
+                .frame(width: 51, height: 31)
+                .overlay(alignment: configuration.isOn ? .trailing : .leading) {
+                    Circle()
+                        .fill(configuration.isOn ? Color.tiBackground : .white)
+                        .shadow(color: .black.opacity(0.2), radius: 1.5, y: 1)
+                        .padding(2)
+                }
+                .animation(reduceMotion ? nil : .timingCurve(0.22, 1, 0.36, 1, duration: 0.22), value: configuration.isOn)
+        }
+        .opacity(isEnabled ? 1 : 0.5)
+        .contentShape(Rectangle())
+        .onTapGesture { configuration.isOn.toggle() }
+        .sensoryFeedback(.selection, trigger: configuration.isOn)
+        // One element for VoiceOver, read and operated like a switch.
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isToggle)
+        .accessibilityValue(configuration.isOn ? "Ein" : "Aus")
+        .accessibilityAction { configuration.isOn.toggle() }
+    }
+}
+
+extension ToggleStyle where Self == SiteToggleStyle {
+    static var site: SiteToggleStyle { SiteToggleStyle() }
+}
+
 /// The site's buttons (.btn in global.css): primary black on white (white on black in dark mode), quiet grey.
 struct SiteButtonStyle: ButtonStyle {
     enum Kind { case primary, quiet, destructive }
