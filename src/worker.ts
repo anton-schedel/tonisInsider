@@ -5,10 +5,13 @@ import { runDueJobs } from "./lib/coachBotJob.ts";
 import { modelFromEnv } from "./lib/coachBots.ts";
 import { fromCookieResponse, isAppRequest, toCookieRequest } from "./lib/appSession.ts";
 import { fetchOverview, newsWaiting, runRecently } from "./lib/newsWatch.ts";
+import { pushRound, type PushFeed } from "./lib/push.ts";
 import type { D1 } from "cloudflare:workers";
 
 type Env = {
-  GH_DISPATCH_TOKEN?: string; COMMENTS?: D1; CREDENTIALS_KEY?: string; ASSETS: { fetch(req: Request | string): Promise<Response> };
+  GH_DISPATCH_TOKEN?: string; COMMENTS?: D1;
+  /** Apple's push key of the developer account the app belongs to (its .p8 text), its id, the team's id and the app's bundle id. */
+  APNS_KEY?: string; APNS_KEY_ID?: string; APNS_TEAM_ID?: string; APNS_TOPIC?: string; CREDENTIALS_KEY?: string; ASSETS: { fetch(req: Request | string): Promise<Response> };
 } & Parameters<typeof modelFromEnv>[0];
 
 
@@ -21,6 +24,8 @@ export default {
     return fromCookieResponse(await handle(adapted, env as Parameters<typeof handle>[1], ctx), jar, env.CREDENTIALS_KEY);
   },
   async scheduled(controller: { scheduledTime: number }, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }) {
+    // Every minute: the phones hear about posts the last build brought (lib/push.ts). Nothing without Apple's key.
+    ctx.waitUntil(tellPhones(env).catch((err: Error) => console.error(`push: ${err.message}`)));
     // Every minute (wrangler.jsonc): the full run every 5 minutes as before; in between only a look whether
     // LigaInsider has a new article, which starts the run right away — three looks a minute (WATCH_AT_MS).
     if (new Date(controller.scheduledTime).getUTCMinutes() % 5 !== 0) {
@@ -36,6 +41,16 @@ export default {
     }
   },
 };
+
+async function tellPhones(env: Env): Promise<void> {
+  if (!env.COMMENTS || !env.APNS_KEY || !env.APNS_KEY_ID || !env.APNS_TEAM_ID || !env.APNS_TOPIC) return;
+  const sent = await pushRound({
+    db: env.COMMENTS as unknown as Parameters<typeof pushRound>[0]["db"],
+    apns: { key: env.APNS_KEY, keyId: env.APNS_KEY_ID, teamId: env.APNS_TEAM_ID, topic: env.APNS_TOPIC },
+    feed: () => env.ASSETS.fetch("https://assets.local/data/push-feed.json").then((r) => (r.ok ? (r.json() as Promise<PushFeed>) : undefined)).catch(() => undefined),
+  });
+  if (sent) console.log(`push: ${sent} sent`);
+}
 
 /** When in the minute the looks happen: a cron comes once a minute at best, so the two more wait in the same call. */
 const WATCH_AT_MS = [0, 20_000, 40_000];

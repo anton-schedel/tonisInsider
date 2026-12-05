@@ -28,6 +28,7 @@ struct SettingsView: View {
                     }
                     .pickerStyle(.segmented)
                 }
+                section("Mitteilungen") { PushSettings() }
                 section("Kickbase") {
                     if account.kickbase {
                         SignedIn(name: account.kickbaseName) { logoutProblem = await account.logOutKickbase() }
@@ -68,6 +69,48 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title).font(.system(size: 15, weight: .semibold))
             content()
+        }
+    }
+}
+
+/// The two kinds of notifications (Push.swift). They need a login: the site knows the players from the account.
+private struct PushSettings: View {
+    @Environment(Account.self) private var account
+    @Environment(PushModel.self) private var push
+    @Environment(\.openURL) private var openURL
+
+    private var signedIn: Bool { account.kickbase || account.ligaInsider }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Toggle(isOn: Binding(get: { push.news }, set: { on in Task { await push.set(news: on) } })) {
+                label("News zu deinen Spielern", "Aus deinem Kickbase-Team und von deiner Scoutingliste.")
+            }
+            Toggle(isOn: Binding(get: { push.lineups }, set: { on in Task { await push.set(lineups: on) } })) {
+                label("Aufstellungen", "Sobald eine Startelf feststeht: wer von deinen Spielern beginnt.")
+            }
+            if !signedIn {
+                Text("Melde dich unten mit Kickbase oder LigaInsider an: Die Mitteilungen richten sich nach deinem Team und deiner Scoutingliste.")
+                    .font(.system(size: 13)).foregroundStyle(Color.tiMuted)
+            } else if push.denied {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Mitteilungen für TonInsider sind in den iOS-Einstellungen ausgeschaltet.")
+                        .font(.system(size: 13)).foregroundStyle(Color.tiMuted)
+                    Button("iOS-Einstellungen öffnen") {
+                        if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+                    }
+                    .buttonStyle(.quiet)
+                }
+            }
+        }
+        .tint(Color.tiGreen)
+        .disabled(!signedIn)
+    }
+
+    private func label(_ title: String, _ detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.system(size: 15))
+            Text(detail).font(.system(size: 13)).foregroundStyle(Color.tiMuted)
         }
     }
 }

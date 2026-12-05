@@ -23,6 +23,11 @@ xcodebuild archive -project TonInsider.xcodeproj -scheme TonInsider -configurati
   DEVELOPMENT_TEAM="$TEAM_ID" BUNDLE_ID_PREFIX="$BUNDLE_ID_PREFIX" CURRENT_PROJECT_VERSION="$BUILD" \
   CODE_SIGNING_ALLOWED=NO
 
+# An unsigned archive carries no entitlements, and the export then signs without them: the app could never ask for
+# its push token. So the archive's app gets them with a local signature; the export replaces that with the real one
+# and keeps them (aps-environment becomes "production").
+codesign --force --sign - --entitlements TonInsider/TonInsider.entitlements "$ARCHIVE/Products/Applications/TonInsider.app"
+
 cat > build/testflight/ExportOptions.plist <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

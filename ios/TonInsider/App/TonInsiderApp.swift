@@ -2,6 +2,8 @@ import SwiftUI
 
 @main
 struct TonInsiderApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @State private var push = PushModel.shared
     @State private var feed = FeedStore()
     @State private var account: Account
     @State private var scout: ScoutStore
@@ -26,8 +28,12 @@ struct TonInsiderApp: App {
                 .environment(account)
                 .environment(scout)
                 .environment(chats)
+                .environment(push)
+                // A phone that wants notifications asks for its token at every start (it can change).
+                .task { await push.start() }
                 // Either login coming or going can change whose list it is (the Kickbase account's if there is one).
-                .onChange(of: [account.kickbase, account.ligaInsider]) { Task { await scout.load() } }
+                // The notifications are the account's too: the site is told whose phone this is now.
+                .onChange(of: [account.kickbase, account.ligaInsider]) { Task { await scout.load(); await push.sync() } }
                 .onChange(of: account.ligaInsider) { Task { await chats.check(force: true) } }
                 .task {
                     // The bubble's red number: a look every few minutes while the app is open (ChatsModel.checkEvery).
@@ -51,7 +57,7 @@ struct TonInsiderApp: App {
                     }
                 }
                 .onChange(of: scenePhase) { _, phase in
-                    if phase == .active { Task { await feed.refresh(); await chats.check() } }
+                    if phase == .active { Task { await feed.refresh(); await chats.check(); await push.start() } }
                 }
         }
     }

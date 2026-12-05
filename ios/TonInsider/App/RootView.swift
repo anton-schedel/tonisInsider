@@ -20,6 +20,7 @@ struct RootView: View {
     @State private var tabs = Tabs()
     @Environment(FeedStore.self) private var feed
     @Environment(ScoutStore.self) private var scout
+    @Environment(PushModel.self) private var push
 
     /// Scouted players with news since the list was last looked at.
     private var unseen: Int { feed.feed.map { scout.state.unseen(in: $0, now: .now).count } ?? 0 }
@@ -45,6 +46,8 @@ struct RootView: View {
             }
         }
         .environment(tabs)
+        // A tapped notification: its post opens in News (NewsStack takes it from there).
+        .onChange(of: push.openArticle, initial: true) { _, article in if article != nil { tabs.selected = .news } }
         .onChange(of: tabs.selected, initial: true) { _, tab in Analytics.screen(tab.rawValue) }
     }
 }
@@ -87,7 +90,18 @@ private struct NewsStack: View {
         return path
     }()
 
+    @Environment(PushModel.self) private var push
+    @Environment(FeedStore.self) private var feed
+
     var body: some View {
         NavigationStack(path: $path) { NewsView() }
+            // A tapped notification's post, on top of whatever is open. The feed is asked first: the post can be
+            // newer than what the phone has.
+            .task(id: push.openArticle) {
+                guard let id = push.openArticle else { return }
+                if feed.feed?.articles.contains(where: { $0.id == id }) != true { await feed.refresh() }
+                push.openArticle = nil
+                path.append(ArticleRoute(id: id))
+            }
     }
 }
