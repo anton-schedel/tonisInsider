@@ -105,16 +105,29 @@ struct PointsChip: View {
 
 /// The 6-point dot of a running match (global.css kb-live): pulses to 30 % and back over 1.6 s, still under reduced
 /// motion. Its colour is the surrounding text's, unless given.
+///
+/// The pulse is read off the clock, not a repeating animation: one started when the dot appears also took along
+/// whatever else changed in that moment, so a dot whose chip was just laid out (a row coming in, a number growing
+/// by a digit) drifted to its place and back with every pulse, each by a different way. By the clock every dot
+/// only fades, and all of them together.
 struct LiveDot: View {
     var color: Color?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var dim = false
+
+    /// One pulse, in seconds.
+    static let period = 1.6
+
+    /// 1 at the start of a pulse, 0.3 in its middle (the website's ease-in-out both ways, as a cosine).
+    static func opacity(at time: TimeInterval) -> Double {
+        0.65 + 0.35 * cos(2 * .pi * time / period)
+    }
 
     var body: some View {
-        Circle().fill(color.map(AnyShapeStyle.init) ?? AnyShapeStyle(.foreground)).frame(width: 6, height: 6)
-            .opacity(dim ? 0.3 : 1)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.8).repeatForever(autoreverses: true), value: dim)
-            .onAppear { if !reduceMotion { dim = true } }
-            .accessibilityHidden(true)
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { context in
+            Circle().fill(color.map(AnyShapeStyle.init) ?? AnyShapeStyle(.foreground))
+                .opacity(reduceMotion ? 1 : Self.opacity(at: context.date.timeIntervalSinceReferenceDate))
+        }
+        .frame(width: 6, height: 6)
+        .accessibilityHidden(true)
     }
 }

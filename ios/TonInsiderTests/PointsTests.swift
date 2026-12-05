@@ -28,3 +28,25 @@ struct PointsTests {
         #expect(PointsLabel(text: "–", live: false, tier: nil).spoken == "– Kickbase-Punkte")
     }
 }
+
+@MainActor
+struct LiveDotAndCardSizeTests {
+    @Test func theLiveDotOnlyFadesByTheClock() {
+        // Full at the start of a pulse, 30 % in its middle, full again after 1.6 s: the website's kb-live.
+        #expect(abs(LiveDot.opacity(at: 0) - 1) < 0.0001)
+        #expect(abs(LiveDot.opacity(at: LiveDot.period / 2) - 0.3) < 0.0001)
+        #expect(abs(LiveDot.opacity(at: LiveDot.period) - 1) < 0.0001)
+        // Every dot reads the same clock: two chips never pulse apart.
+        #expect(LiveDot.opacity(at: 1234.5) == LiveDot.opacity(at: 1234.5))
+        for t in stride(from: 0.0, to: 3.2, by: 0.05) { #expect((0.3 - 0.0001...1.0001).contains(LiveDot.opacity(at: t))) }
+    }
+
+    @Test func theCardGrowsToFullSizeOnlyWithMoreToShow() {
+        // Just his chances and up to three news: nothing more up there.
+        #expect(!PlayerCardView.canGrow(pointLines: 0, news: 0))
+        #expect(!PlayerCardView.canGrow(pointLines: 0, news: PlayerCardView.newsShown))
+        // The actions behind his points, or more news than the three.
+        #expect(PlayerCardView.canGrow(pointLines: 1, news: 0))
+        #expect(PlayerCardView.canGrow(pointLines: 0, news: PlayerCardView.newsShown + 1))
+    }
+}

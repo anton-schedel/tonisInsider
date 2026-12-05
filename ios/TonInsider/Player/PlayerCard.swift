@@ -71,6 +71,17 @@ struct PlayerCardView: View {
     /// His latest news at half size, and how many the card holds for full size.
     static let newsShown = 3
     static let newsAtFullSize = 8
+
+    /// Whether the card can be pulled up to full size: only when that shows more, the actions behind his points
+    /// (from kickoff on) or more news than the three. A card with just his chances has nothing to add up there,
+    /// and at full size it was mostly empty.
+    static func canGrow(pointLines: Int, news: Int) -> Bool { pointLines > 0 || news > newsShown }
+
+    private var canGrow: Bool {
+        var lines = 0
+        if case .loaded(let p) = breakdown, p.live.state != 0 { lines = p.lines.count }
+        return Self.canGrow(pointLines: lines, news: data.news?.filter { $0.at <= .now }.count ?? 0)
+    }
     @Environment(ScoutStore.self) private var scout
 
     /// The sheet's way in: what arrives during it waits for its end.
@@ -134,7 +145,7 @@ struct PlayerCardView: View {
         }
         // A message nobody read doesn't wait for the next card.
         .onDisappear { scout.message = nil }
-        .presentationDetents([.medium, .large], selection: $detent)
+        .presentationDetents(canGrow ? [.medium, .large] : [.medium], selection: $detent)
         // Pulled up to full size: every action behind his points, without the tap on "Alle N Aktionen".
         .onChange(of: detent) { _, now in
             if now == .large { withAnimation(.easeOut(duration: 0.2)) { allLines = true } }
