@@ -41,12 +41,11 @@ struct LiveDotAndCardSizeTests {
         for t in stride(from: 0.0, to: 3.2, by: 0.05) { #expect((0.3 - 0.0001...1.0001).contains(LiveDot.opacity(at: t))) }
     }
 
-    @Test func theCardGrowsToFullSizeOnlyWithMoreToShow() {
-        // Just his chances and up to three news: nothing more up there.
-        #expect(!PlayerCardView.canGrow(pointLines: 0, news: 0))
-        #expect(!PlayerCardView.canGrow(pointLines: 0, news: PlayerCardView.newsShown))
-        // The actions behind his points, or more news than the three.
-        #expect(PlayerCardView.canGrow(pointLines: 1, news: 0))
-        #expect(PlayerCardView.canGrow(pointLines: 0, news: PlayerCardView.newsShown + 1))
+    @Test func theCardScrollsOnlyWithPointsOrTooMuchToFit() {
+        // His chances and a few news that fit: exactly as tall as that, nothing to scroll or pull.
+        #expect(!PlayerCardView.scrolls(points: false, fits: true))
+        // The actions behind his points, or more than the screen holds: the half sheet that pulls up.
+        #expect(PlayerCardView.scrolls(points: true, fits: true))
+        #expect(PlayerCardView.scrolls(points: false, fits: false))
     }
 }

@@ -72,16 +72,35 @@ struct PlayerCardView: View {
     static let newsShown = 3
     static let newsAtFullSize = 8
 
-    /// Whether the card can be pulled up to full size: only when that shows more, the actions behind his points
-    /// (from kickoff on) or more news than the three. A card with just his chances has nothing to add up there,
-    /// and at full size it was mostly empty.
-    static func canGrow(pointLines: Int, news: Int) -> Bool { pointLines > 0 || news > newsShown }
+    /// Whether the card is a half sheet that can be pulled up to full size and scrolls: with the actions behind his
+    /// points (from kickoff on), or when what it holds doesn't fit the screen. Else it is exactly as tall as its
+    /// content, two news or eight, with nothing to scroll and nothing to pull.
+    static func scrolls(points: Bool, fits: Bool) -> Bool { points || !fits }
 
-    private var canGrow: Bool {
-        var lines = 0
-        if case .loaded(let p) = breakdown, p.live.state != 0 { lines = p.lines.count }
-        return Self.canGrow(pointLines: lines, news: data.news?.filter { $0.at <= .now }.count ?? 0)
+    /// His points' breakdown is shown or on its way (the six lines' placeholders): the card is the half sheet then.
+    private var pointsMode: Bool {
+        switch breakdown {
+        case .loaded(let p): p.live.state != 0 && !p.lines.isEmpty
+        case .failed: false
+        // Not answered yet: on its way if he has points to ask for.
+        case .loading, nil: data.kickbaseId != nil
+        }
     }
+
+    /// The content's and the buttons' height as laid out, and the most a fitted card may take of the screen.
+    @State private var contentHeight: CGFloat = 0
+    @State private var barHeight: CGFloat = 0
+    private static let fittedShare = 0.86
+    private var fitted: CGFloat { (contentHeight + barHeight).rounded(.up) }
+    private var screenHeight: CGFloat {
+        (UIApplication.shared.connectedScenes.first { $0.activationState == .foregroundActive } as? UIWindowScene)?.screen.bounds.height ?? 800
+    }
+    private var scrolls: Bool { Self.scrolls(points: pointsMode, fits: fitted <= screenHeight * Self.fittedShare) }
+    /// Not measured yet (the first frame): the half sheet, as before.
+    private var detents: Set<PresentationDetent> {
+        scrolls || fitted == 0 ? [.medium, .large] : [.height(fitted)]
+    }
+
     @Environment(ScoutStore.self) private var scout
 
     /// The sheet's way in: what arrives during it waits for its end.
@@ -120,7 +139,10 @@ struct PlayerCardView: View {
                 .padding(.horizontal, 24)
                 .padding(.top, 28)
                 .padding(.bottom, 16)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
             }
+            // A fitted card has nothing to scroll: it doesn't give under the finger either.
+            .scrollBounceBehavior(.basedOnSize)
             // A star that couldn't be saved says why right above it; the card stays for that.
             ScoutProblem().padding(.horizontal, 22).padding(.top, 10)
             HStack(spacing: 10) {
@@ -132,6 +154,7 @@ struct PlayerCardView: View {
             .padding(.horizontal, 20)
             .padding(.top, 10)
             .padding(.bottom, 8)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
         }
         .task(id: data.kickbaseId) {
             guard let id = data.kickbaseId, breakdown == nil else { return }
@@ -145,7 +168,12 @@ struct PlayerCardView: View {
         }
         // A message nobody read doesn't wait for the next card.
         .onDisappear { scout.message = nil }
-        .presentationDetents(canGrow ? [.medium, .large] : [.medium], selection: $detent)
+        .presentationDetents(detents, selection: $detent)
+        // The card follows its content: a fitted one takes its height as soon as it is known, and when the content
+        // changes (the points' lines arrive, or give way to his chances).
+        .onChange(of: detents, initial: true) { _, now in
+            if !now.contains(detent) { detent = now.contains(.medium) ? .medium : now.first ?? .medium }
+        }
         // Pulled up to full size: every action behind his points, without the tap on "Alle N Aktionen".
         .onChange(of: detent) { _, now in
             if now == .large { withAnimation(.easeOut(duration: 0.2)) { allLines = true } }
@@ -279,8 +307,9 @@ struct PlayerCardView: View {
     @ViewBuilder private var news: some View {
         // Posts scheduled for later appear from their minute, as everywhere else.
         if let out = data.news?.filter({ $0.at <= .now }), !out.isEmpty {
-            // The three latest; pulled up to full size, the ones before them too.
-            let news = Array(out.prefix(detent == .large ? Self.newsAtFullSize : Self.newsShown))
+            // Beside his points the three latest (pulled up to full size, the ones before them too); a card without
+            // them shows what it has, and is as tall as that.
+            let news = Array(out.prefix(!pointsMode || detent == .large ? Self.newsAtFullSize : Self.newsShown))
             VStack(alignment: .leading, spacing: 0) {
                 Text("News").font(.system(size: 13)).foregroundStyle(Color.tiMuted).padding(.bottom, 2)
                 ForEach(Array(news.enumerated()), id: \.element.id) { index, n in
