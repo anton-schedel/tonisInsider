@@ -9,7 +9,7 @@ self.addEventListener("push", (event) => {
   const article = Number.isInteger(notice.article) ? notice.article : undefined;
   event.waitUntil(self.registration.showNotification(notice.title || "TonInsider", {
     body: notice.body || "",
-    icon: "/brand/apple-touch-icon.png",
+    icon: "/brand/icon-192.png",
     // The same post again (corrected) replaces its notification.
     tag: article ? `article-${article}` : undefined,
     data: { url: article ? `/artikel/${article}/` : "/" },

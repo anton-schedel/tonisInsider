@@ -52,6 +52,9 @@ const tabbarId = `tabbar-${tabs.map((t) => t.id).join("-")}`;
     <title>{title && title !== "News" ? `${title} – TonInsider` : "TonInsider"}</title>
     <link rel="icon" type="image/png" sizes="32x32" href="/brand/favicon-32.png" />
     <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png" />
+    {/* Installed as an app (the home screen on a phone, "Install" in a desktop browser), the site is "TonInsider"
+        with its icon: its notifications then come under that name, and on an iPhone they only exist that way. */}
+    <link rel="manifest" href="/manifest.webmanifest" />
     <PostHog />
     <script is:inline>
       // The Kickbase account id is a stable identifier, unlike a display name or email. Checked on every page

@@ -72,15 +72,15 @@ describe("a message", () => {
     const calls: { url: string; init: RequestInit }[] = [];
     const answer = (status: number) => async (url: string, init?: RequestInit) => { calls.push({ url, init: init! }); return new Response(null, { status }); };
     const notice = { title: "Michael Olise", body: "Olise fehlt im Training", article: 500 };
-    expect(await sendWeb(answer(201), key, "https://example.org", mine.subscription, notice, Date.now())).toBe("sent");
+    expect(await sendWeb(answer(201), key, "https://example.org", mine.subscription, notice, Date.now())).toEqual({ result: "sent", detail: "201" });
     expect(calls[0].url).toBe(mine.subscription.endpoint);
     expect(calls[0].init.headers).toMatchObject({ "content-encoding": "aes128gcm", ttl: "3600", topic: "article-500" });
     expect((calls[0].init.headers as Record<string, string>).authorization).toMatch(/^vapid t=.+, k=.+$/);
     expect(JSON.parse(await mine.read(calls[0].init.body as Uint8Array))).toEqual(notice);
-    expect(await sendWeb(answer(410), key, "https://example.org", mine.subscription, notice, Date.now())).toBe("gone");
-    expect(await sendWeb(answer(404), key, "https://example.org", mine.subscription, notice, Date.now())).toBe("gone");
-    expect(await sendWeb(answer(429), key, "https://example.org", mine.subscription, notice, Date.now())).toBe("failed");
-    expect(await sendWeb(async () => { throw new Error("offline"); }, key, "https://example.org", mine.subscription, notice, Date.now())).toBe("failed");
+    expect(await sendWeb(answer(410), key, "https://example.org", mine.subscription, notice, Date.now())).toMatchObject({ result: "gone" });
+    expect(await sendWeb(answer(404), key, "https://example.org", mine.subscription, notice, Date.now())).toMatchObject({ result: "gone" });
+    expect(await sendWeb(answer(429), key, "https://example.org", mine.subscription, notice, Date.now())).toEqual({ result: "failed", detail: "429" });
+    expect(await sendWeb(async () => { throw new Error("offline"); }, key, "https://example.org", mine.subscription, notice, Date.now())).toEqual({ result: "failed", detail: "Error: offline" });
   });
 });
 
@@ -101,9 +101,10 @@ describe("a subscription", () => {
 
 describe("the switches on the settings page", () => {
   it("read what was chosen", () => {
-    expect(readKinds('{"news":true,"lineups":false}')).toEqual({ news: true, lineups: false });
-    expect(readKinds(null)).toEqual({ news: false, lineups: false });
-    expect(readKinds("nope")).toEqual({ news: false, lineups: false });
+    expect(readKinds('{"news":true,"lineups":false}')).toEqual({ news: true, lineups: false, results: false });
+    expect(readKinds('{"results":true}')).toEqual({ news: false, lineups: false, results: true });
+    expect(readKinds(null)).toEqual({ news: false, lineups: false, results: false });
+    expect(readKinds("nope")).toEqual({ news: false, lineups: false, results: false });
   });
 
   it("say why they can't be used", () => {

@@ -53,7 +53,7 @@ extension NetworkTests {
             await push.received(token: Data([0xAB, 0x01, 0xFF]))
             #expect(posted.value.count == 1)
             #expect(posted.value[0].contains(#""token":"ab01ff""#) && posted.value[0].contains(#""news":true"#) && posted.value[0].contains(#""lineups":false"#))
-            #expect(push.registration == PushModel.Registration(token: "ab01ff", sandbox: PushModel.sandbox, news: true, lineups: false))
+            #expect(push.registration == PushModel.Registration(token: "ab01ff", sandbox: PushModel.sandbox, news: true, lineups: false, results: false))
             // Kept across a restart; the next start asks for the token again.
             let (again, system2, _) = model(allows: true, defaults: defaults)
             #expect(again.news && !again.lineups)
@@ -82,6 +82,20 @@ extension NetworkTests {
             await push.set(news: false)
             #expect(!push.wanted && system.asked == 1)
             #expect(posted.value.last?.contains(#""news":false"#) == true)
+        }
+
+        @Test func resultsAreAKindOfTheirOwn() async {
+            let posted = Box<[String]>([])
+            StubProtocol.handler = { request in
+                if request.url?.absoluteString.contains("api/push") == true { posted.value.append(Self.body(request)) }
+                return (response(200), Data(#"{"news":false,"lineups":false,"results":true}"#.utf8))
+            }
+            let (push, system, defaults) = model(allows: true)
+            await push.set(results: true)
+            await push.received(token: Data([0x02]))
+            #expect(push.results && !push.news && push.wanted && system.asked == 1)
+            #expect(posted.value.last?.contains(#""results":true"#) == true)
+            #expect(model(allows: true, defaults: defaults).0.results)
         }
 
         @Test func aNotificationsPostIsReadFromItsPayload() {

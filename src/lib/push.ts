@@ -1,4 +1,5 @@
 import type { Article, Lineup } from "../../scraper/types.ts";
+import { toFixtures } from "./fixtures.ts";
 import { confirmedLineup } from "./lineupNews.ts";
 import { nameMatches, normalize } from "./match.ts";
 import { sendWeb, type VapidKey, type WebSubscription } from "./webPush.ts";
@@ -21,7 +22,13 @@ export type PushPost = {
  * /data/push-feed.json: the latest posts and the names of the players in the predicted lineups (a scouted player is
  * only an id on our side). Small on purpose: the cron reads it every minute, the app's whole feed would be megabytes.
  */
-export type PushFeed = { generatedAt: string; posts: PushPost[]; names: Record<string, { name: string; club: number }> };
+export type PushFeed = {
+  generatedAt: string; posts: PushPost[]; names: Record<string, { name: string; club: number }>;
+  /** The matchday's games with both clubs, for the results (added later: an older file has none). */
+  fixtures?: PushFixture[];
+};
+export type PushClub = { id: number; slug: string; name: string };
+export type PushFixture = { home: PushClub; away: PushClub; kickoff: string };
 
 /** How many of the latest posts the file holds: far more than a build ever brings at once. */
 const FEED_POSTS = 40;
@@ -48,7 +55,9 @@ export function pushFeed(articles: Article[], lineups: Lineup[], now: Date): Pus
       if (p.alternative) names[p.alternative.id] = { name: p.alternative.name, club: l.club.id };
     }
   }
-  return { generatedAt: now.toISOString(), posts, names };
+  const club = (l: Lineup): PushClub => ({ id: l.club.id, slug: l.club.slug, name: l.club.name });
+  const fixtures = toFixtures(lineups).flatMap((f): PushFixture[] => (f.home && f.away && f.kickoff ? [{ home: club(f.home), away: club(f.away), kickoff: f.kickoff }] : []));
+  return { generatedAt: now.toISOString(), posts, names, fixtures };
 }
 
 /** One of the owner's squad players (push_squad). */
@@ -114,8 +123,8 @@ export function lineupFor(post: PushPost, watcher: Watcher, names: PushFeed["nam
   return out;
 }
 
-/** A notification: what the phone shows and the post a tap opens. */
-export type Notice = { title: string; body: string; article: number };
+/** A notification: what the phone shows and the post a tap opens (a result without a match report: none). */
+export type Notice = { title: string; body: string; article?: number; /** What replaces what: a post's notice its earlier one, a match's its own. */ key?: string };
 
 export function newsNotice(post: PushPost): Notice {
   return { title: post.player?.name ?? post.club?.name ?? "TonInsider", body: post.headline, article: post.id };
@@ -132,7 +141,7 @@ export function lineupNotice(post: PushPost, where: { start: string[]; bench: st
 }
 
 /** A phone as push_devices has it. */
-export type Device = { token: string; owner: string; sandbox: boolean; news: boolean; lineups: boolean };
+export type Device = { token: string; owner: string; sandbox: boolean; news: boolean; lineups: boolean; results?: boolean };
 
 /** What a post means for a phone: the notice to send, or nothing. */
 export function noticeFor(post: PushPost, device: Pick<Device, "news" | "lineups">, watcher: Watcher, names: PushFeed["names"]): Notice | undefined {
@@ -141,6 +150,80 @@ export function noticeFor(post: PushPost, device: Pick<Device, "news" | "lineups
     return where ? lineupNotice(post, where) : undefined;
   }
   return device.news && isNewsFor(post, watcher) ? newsNotice(post) : undefined;
+}
+
+// ---------- Results ----------
+
+/** How a club is called in a headline ("Leverkusen gewinnt 2:1 gegen Hamburg"); others by their full name. */
+const SHORT: Record<string, string> = {
+  "fc-bayern-muenchen": "Bayern", "borussia-dortmund": "Dortmund", "rb-leipzig": "Leipzig", "bayer-04-leverkusen": "Leverkusen",
+  "vfb-stuttgart": "Stuttgart", "eintracht-frankfurt": "Frankfurt", "sc-freiburg": "Freiburg", "tsg-hoffenheim": "Hoffenheim",
+  "1-fsv-mainz-05": "Mainz", "borussia-moenchengladbach": "Gladbach", "sv-werder-bremen": "Bremen", "fc-augsburg": "Augsburg",
+  "1-fc-union-berlin": "Union", "1-fc-koeln": "Köln", "hamburger-sv": "Hamburg", "fc-schalke-04": "Schalke",
+  "sc-paderborn-07": "Paderborn", "sv-07-elversberg": "Elversberg", "fc-st-pauli": "St. Pauli", "vfl-wolfsburg": "Wolfsburg",
+  "1-fc-heidenheim": "Heidenheim", "vfl-bochum": "Bochum", "holstein-kiel": "Kiel",
+};
+const short = (club: PushClub) => SHORT[club.slug] ?? club.name;
+
+/** "Leverkusen gewinnt 2:1 gegen Hamburg" (the winner first, with his goals first), "Freiburg und Hoffenheim trennen sich 1:1". */
+export function resultTitle(fixture: PushFixture, score: [number, number]): string {
+  const [home, away] = score;
+  if (home === away) return `${short(fixture.home)} und ${short(fixture.away)} trennen sich ${home}:${away}`;
+  return home > away
+    ? `${short(fixture.home)} gewinnt ${home}:${away} gegen ${short(fixture.away)}`
+    : `${short(fixture.away)} gewinnt ${away}:${home} gegen ${short(fixture.home)}`;
+}
+
+/** A club's players with their Kickbase points once its match is over (none: he didn't play). */
+export type ClubResult = { players: { name: string; points?: number }[] };
+
+/** The watcher's players in a match with their points, the most first. Undefined: none of them plays for either club. */
+export function resultFor(
+  fixture: PushFixture, watcher: Watcher, names: PushFeed["names"], results: { home: ClubResult; away: ClubResult },
+): { name: string; points?: number }[] | undefined {
+  const mine: { name: string; points?: number }[] = [];
+  for (const [club, result] of [[fixture.home, results.home], [fixture.away, results.away]] as const) {
+    const wanted = watcher.squad.filter((p) => p.clubId === club.id).map((p) => p.name);
+    for (const id of watcher.scout) {
+      const known = names[id];
+      if (known?.club === club.id && !wanted.some((n) => inLineup(n, [known.name]) || inLineup(known.name, [n]))) wanted.push(known.name);
+    }
+    for (const name of wanted) {
+      // Kickbase's own name first (the squad is kept by it), else the same player written differently.
+      const hit = result.players.find((p) => normalize(p.name) === normalize(name)) ?? result.players.find((p) => inLineup(name, [p.name]) || inLineup(p.name, [name]));
+      mine.push({ name, ...(hit?.points !== undefined ? { points: hit.points } : {}) });
+    }
+  }
+  if (!mine.length) return undefined;
+  return mine.sort((a, b) => (b.points ?? -Infinity) - (a.points ?? -Infinity));
+}
+
+/** "Schick mit 200 Punkten" for one; "Schick 200 · Tah 87 · Grimaldo ohne Einsatz" for several. */
+export function resultBody(players: { name: string; points?: number }[]): string {
+  const unit = (n: number) => (Math.abs(n) === 1 ? "Punkt" : "Punkten");
+  if (players.length === 1) {
+    const [p] = players;
+    return p.points === undefined ? `${p.name} ohne Einsatz` : `${p.name} mit ${p.points} ${unit(p.points)}`;
+  }
+  const played = players.filter((p) => p.points !== undefined), not = players.filter((p) => p.points === undefined);
+  return [
+    played.length ? `${played.map((p) => `${p.name} ${p.points}`).join(" · ")} Punkte` : "",
+    not.length ? `${not.map((p) => p.name).join(", ")} ohne Einsatz` : "",
+  ].filter(Boolean).join(" · ");
+}
+
+export const matchKey = (f: PushFixture) => `${f.home.slug}:${f.away.slug}:${f.kickoff}`;
+
+/** A game can be over from here on (90 minutes, the break, a little stoppage), and is given up on after this long. */
+export const OVER_FROM_MS = 105 * 60_000;
+export const OVER_UNTIL_MS = 5 * 3600_000;
+
+/** The matches whose end is worth looking for right now. */
+export function endingMatches(fixtures: PushFixture[] | undefined, now: number): PushFixture[] {
+  return (fixtures ?? []).filter((f) => {
+    const since = now - Date.parse(f.kickoff);
+    return since >= OVER_FROM_MS && since <= OVER_UNTIL_MS;
+  });
 }
 
 // ---------- Apple's push service ----------
@@ -177,10 +260,10 @@ export async function sendNotice(fetchFn: Fetch, apns: Apns, bearer: string, dev
         // News an hour old is no news: Apple drops what it couldn't deliver by then.
         "apns-expiration": String(Math.floor(Date.now() / 1000) + 3600),
         // A corrected post replaces its notification instead of adding one.
-        "apns-collapse-id": `article-${notice.article}`,
+        "apns-collapse-id": notice.key ?? `article-${notice.article}`,
         "content-type": "application/json",
       },
-      body: JSON.stringify({ aps: { alert: { title: notice.title, body: notice.body }, sound: "default", "thread-id": "news" }, article: notice.article }),
+      body: JSON.stringify({ aps: { alert: { title: notice.title, body: notice.body }, sound: "default", "thread-id": "news" }, ...(notice.article ? { article: notice.article } : {}) }),
       signal: AbortSignal.timeout(10_000),
     });
     if (res.ok) return "sent";
@@ -205,8 +288,22 @@ export const FRESH_MS = 2 * 3600_000;
 /** The feed last worked through, per Worker isolate: an unchanged one costs no database read. */
 const seen = { generatedAt: "" };
 
+/** Whose players each of these owners hears about: the scout list and the squad as kept. */
+async function loadWatchers(db: Db, owners: string[]): Promise<Map<string, Watcher>> {
+  const list = JSON.stringify([...new Set(owners)]);
+  const [scout, squad] = await Promise.all([
+    db.prepare("SELECT owner, player_id FROM scout WHERE owner IN (SELECT value FROM json_each(?))").bind(list).all<{ owner: string; player_id: number }>(),
+    db.prepare("SELECT owner, name, club_id, li_id FROM push_squad WHERE owner IN (SELECT value FROM json_each(?))").bind(list).all<{ owner: string; name: string; club_id: number; li_id: number | null }>(),
+  ]);
+  const watchers = new Map<string, Watcher>();
+  const watcher = (owner: string) => watchers.get(owner) ?? watchers.set(owner, { scout: [], squad: [] }).get(owner)!;
+  for (const r of scout.results) watcher(r.owner).scout.push(r.player_id);
+  for (const r of squad.results) watcher(r.owner).squad.push({ name: r.name, clubId: r.club_id, ...(r.li_id ? { liId: r.li_id } : {}) });
+  return watchers;
+}
+
 /** A browser as push_web has it. */
-export type Browser = WebSubscription & { owner: string; origin: string; news: boolean; lineups: boolean };
+export type Browser = WebSubscription & { owner: string; origin: string; news: boolean; lineups: boolean; results?: boolean };
 
 /** Who can be sent to: the app's phones need Apple's key, the browsers ours. Without either there is nothing to do. */
 export type Channels = { apns?: Apns; vapid?: VapidKey };
@@ -244,15 +341,8 @@ export async function pushRound(input: { db: Db; feed: () => Promise<PushFeed | 
   const devices = phones.results.map((d): Device => ({ token: d.token, owner: d.owner, sandbox: !!d.sandbox, news: !!d.news, lineups: !!d.lineups }));
   const webs = browsers.results.map((b): Browser => ({ ...b, news: !!b.news, lineups: !!b.lineups }));
   if (!devices.length && !webs.length) return 0;
-  const owners = JSON.stringify([...new Set([...devices, ...webs].map((d) => d.owner))]);
-  const [scout, squad] = await Promise.all([
-    db.prepare("SELECT owner, player_id FROM scout WHERE owner IN (SELECT value FROM json_each(?))").bind(owners).all<{ owner: string; player_id: number }>(),
-    db.prepare("SELECT owner, name, club_id, li_id FROM push_squad WHERE owner IN (SELECT value FROM json_each(?))").bind(owners).all<{ owner: string; name: string; club_id: number; li_id: number | null }>(),
-  ]);
-  const watchers = new Map<string, Watcher>();
-  const watcher = (owner: string) => watchers.get(owner) ?? watchers.set(owner, { scout: [], squad: [] }).get(owner)!;
-  for (const r of scout.results) watcher(r.owner).scout.push(r.player_id);
-  for (const r of squad.results) watcher(r.owner).squad.push({ name: r.name, clubId: r.club_id, ...(r.li_id ? { liId: r.li_id } : {}) });
+  const watchers = await loadWatchers(db, [...devices, ...webs].map((d) => d.owner));
+  const watcher = (owner: string) => watchers.get(owner) ?? { scout: [], squad: [] };
 
   const toPhones = posts.flatMap((post) => devices.flatMap((device) => {
     const notice = noticeFor(post, device, watcher(device.owner), feed.names);
@@ -265,12 +355,75 @@ export async function pushRound(input: { db: Db; feed: () => Promise<PushFeed | 
   const bearer = apns && toPhones.length ? await apnsToken(apns, now) : "";
   const [phoneResults, browserResults] = await Promise.all([
     Promise.all(toPhones.map(async (j) => ({ id: j.device.token, sent: await sendNotice(fetchFn, apns!, bearer, j.device, j.notice) }))),
-    Promise.all(toBrowsers.map(async (j) => ({ id: j.browser.endpoint, sent: await sendWeb(fetchFn, vapid!, j.browser.origin, j.browser, j.notice, now) }))),
+    Promise.all(toBrowsers.map(async (j) => {
+      const answer = await sendWeb(fetchFn, vapid!, j.browser.origin, j.browser, j.notice, now);
+      // Why a browser wasn't told: only visible here.
+      if (answer.result !== "sent") console.log(`push: ${new URL(j.browser.endpoint).hostname} ${answer.result} (${answer.detail}) for post ${j.notice.article}`);
+      return { id: j.browser.endpoint, sent: answer.result };
+    })),
   ]);
+  console.log(`push: ${posts.length} new posts, ${toPhones.length} for phones, ${toBrowsers.length} for browsers`);
   const gone = (results: { id: string; sent: Sent }[]) => JSON.stringify([...new Set(results.filter((r) => r.sent === "gone").map((r) => r.id))]);
   if (phoneResults.some((r) => r.sent === "gone")) await db.prepare("DELETE FROM push_devices WHERE token IN (SELECT value FROM json_each(?))").bind(gone(phoneResults)).run();
   if (browserResults.some((r) => r.sent === "gone")) await db.prepare("DELETE FROM push_web WHERE endpoint IN (SELECT value FROM json_each(?))").bind(gone(browserResults)).run();
   return [...phoneResults, ...browserResults].filter((r) => r.sent === "sent").length;
+}
+
+/** A finished game as the sources say it: the score, and both clubs' players with their final points. */
+export type Finished = { score: [number, number]; home: ClubResult; away: ClubResult };
+
+/**
+ * One look at the games that may just have ended: for each one that is over (`finished` knows: the score is final
+ * and Kickbase has closed the match, so the points are the final ones), the phones and browsers that want results
+ * hear how it ended and what their players scored. Returns how many notifications were taken.
+ */
+export async function pushResults(input: {
+  db: Db; feed: PushFeed | undefined; finished: (fixture: PushFixture) => Promise<Finished | undefined>; fetchFn?: Fetch; now?: number;
+} & Channels): Promise<number> {
+  const { db, apns, vapid, feed } = input;
+  if ((!apns && !vapid) || !feed) return 0;
+  const fetchFn = input.fetchFn ?? fetch;
+  const now = input.now ?? Date.now();
+  const candidates = endingMatches(feed.fixtures, now);
+  if (!candidates.length) return 0;
+  const told = new Set((await db.prepare("SELECT match FROM push_results WHERE match IN (SELECT value FROM json_each(?))").bind(JSON.stringify(candidates.map(matchKey))).all<{ match: string }>()).results.map((r) => r.match));
+  const open = candidates.filter((f) => !told.has(matchKey(f)));
+  if (!open.length) return 0;
+
+  const [phones, browsers] = await Promise.all([
+    apns ? db.prepare("SELECT * FROM push_devices WHERE results = 1").all<{ token: string; owner: string; sandbox: number }>() : { results: [] },
+    vapid ? db.prepare("SELECT * FROM push_web WHERE results = 1").all<{ endpoint: string; owner: string; p256dh: string; auth: string; origin: string }>() : { results: [] },
+  ]);
+  let sent = 0;
+  let watchers: Map<string, Watcher> | undefined;
+  for (const fixture of open) {
+    const result = await input.finished(fixture).catch(() => undefined);
+    if (!result) continue;
+    // Noted before sending, like the posts: never twice.
+    await db.prepare("INSERT OR IGNORE INTO push_results (match, at) VALUES (?, ?)").bind(matchKey(fixture), new Date(now).toISOString()).run();
+    if (!phones.results.length && !browsers.results.length) continue;
+    watchers ??= await loadWatchers(db, [...phones.results, ...browsers.results].map((d) => d.owner));
+    // The match report, if it is there already: a tap opens it.
+    const report = feed.posts.find((p) => !p.player && !p.lineup && (p.club?.id === fixture.home.id || p.club?.id === fixture.away.id) && Date.parse(p.publishedAt) > Date.parse(fixture.kickoff) + OVER_FROM_MS - 15 * 60_000);
+    const noticeOf = (owner: string): Notice | undefined => {
+      const mine = resultFor(fixture, watchers!.get(owner) ?? { scout: [], squad: [] }, feed.names, result);
+      return mine && { title: resultTitle(fixture, result.score), body: resultBody(mine), key: `result-${fixture.home.id}-${fixture.away.id}`, ...(report ? { article: report.id } : {}) };
+    };
+    const bearer = apns && phones.results.length ? await apnsToken(apns, now) : "";
+    const answers = await Promise.all([
+      ...phones.results.map(async (d) => {
+        const notice = noticeOf(d.owner);
+        return notice ? sendNotice(fetchFn, apns!, bearer, { token: d.token, sandbox: !!d.sandbox }, notice) : undefined;
+      }),
+      ...browsers.results.map(async (b) => {
+        const notice = noticeOf(b.owner);
+        return notice ? (await sendWeb(fetchFn, vapid!, b.origin, b, notice, now)).result : undefined;
+      }),
+    ]);
+    sent += answers.filter((a) => a === "sent").length;
+    console.log(`push: ${matchKey(fixture)} over, ${answers.filter(Boolean).length} told`);
+  }
+  return sent;
 }
 
 /** For tests: forget the feed last worked through. */

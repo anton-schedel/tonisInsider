@@ -53,12 +53,13 @@ describe("cookies", () => {
 
   it("stores credentials only encrypted and only when a key is configured", async () => {
     const c = jar();
-    await rememberCredentials(c, undefined, "a@b.de", "pw");
+    // A password long enough that the sealed value can't contain it by chance ("pw" did, every few hundred runs).
+    await rememberCredentials(c, undefined, "a@b.de", "geheimes-passwort");
     expect(c.store.has(CREDENTIALS_COOKIE)).toBe(false);
-    await rememberCredentials(c, KEY, "a@b.de", "pw");
+    await rememberCredentials(c, KEY, "a@b.de", "geheimes-passwort");
     const kbc = c.store.get(CREDENTIALS_COOKIE)!;
     expect(kbc.value).not.toContain("a@b.de");
-    expect(kbc.value).not.toContain("pw");
+    expect(kbc.value).not.toContain("geheimes-passwort");
     expect(kbc.opts).toMatchObject({ httpOnly: true, secure: true, sameSite: "lax", path: "/" });
   });
 });

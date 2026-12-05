@@ -3,8 +3,9 @@ import SwiftUI
 import UIKit
 import UserNotifications
 
-/// Push notifications (src/lib/push.ts on the site): news about your players (the Kickbase squad and the scout list)
-/// and, when a club's lineup is confirmed, which of them start. Two switches in Einstellungen; iOS is only asked
+/// Push notifications (src/lib/push.ts on the site): news about your players (the Kickbase squad and the scout list),
+/// which of them start when a club's lineup is confirmed, and after the final whistle the result with their points.
+/// Three switches in Einstellungen; iOS is only asked
 /// for its permission when the first one is turned on. They belong to the signed-in account: the site knows the
 /// scout list, and keeps the squad whenever Mein Team loads.
 @Observable @MainActor
@@ -14,6 +15,7 @@ final class PushModel {
     /// What the reader chose (kept on the phone; the site is told with the phone's token).
     private(set) var news: Bool
     private(set) var lineups: Bool
+    private(set) var results: Bool
     /// iOS said no (now or earlier): the switches can't do anything until that is changed in the system's settings.
     private(set) var denied = false
     /// The post of a tapped notification, until the News tab has opened it.
@@ -24,7 +26,7 @@ final class PushModel {
     private let defaults: UserDefaults
     private let system: PushSystem
 
-    var wanted: Bool { news || lineups }
+    var wanted: Bool { news || lineups || results }
 
     init(api: API = .shared, defaults: UserDefaults = .standard, system: PushSystem = LivePushSystem()) {
         self.api = api
@@ -32,10 +34,11 @@ final class PushModel {
         self.system = system
         news = defaults.bool(forKey: "pushNews")
         lineups = defaults.bool(forKey: "pushLineups")
+        results = defaults.bool(forKey: "pushResults")
     }
 
     /// What the site is told (POST /api/push/).
-    struct Registration: Encodable, Equatable { var token: String; var sandbox: Bool; var news: Bool; var lineups: Bool }
+    struct Registration: Encodable, Equatable { var token: String; var sandbox: Bool; var news: Bool; var lineups: Bool; var results: Bool }
     private struct Kept: Decodable { var news: Bool; var lineups: Bool }
 
     /// A development build's token is one of Apple's sandbox; TestFlight's and the App Store's are not.
@@ -54,18 +57,18 @@ final class PushModel {
         if wanted && !denied { system.register() }
     }
 
-    /// A switch was moved. Turning the first one on asks iOS; a no leaves both off.
-    func set(news: Bool? = nil, lineups: Bool? = nil) async {
-        let wantsNews = news ?? self.news, wantsLineups = lineups ?? self.lineups
-        if wantsNews || wantsLineups {
+    /// A switch was moved. Turning the first one on asks iOS; a no leaves all of them off.
+    func set(news: Bool? = nil, lineups: Bool? = nil, results: Bool? = nil) async {
+        let wantsNews = news ?? self.news, wantsLineups = lineups ?? self.lineups, wantsResults = results ?? self.results
+        if wantsNews || wantsLineups || wantsResults {
             guard await system.ask() else {
                 denied = true
-                keep(news: false, lineups: false)
+                keep(news: false, lineups: false, results: false)
                 return
             }
             denied = false
         }
-        keep(news: wantsNews, lineups: wantsLineups)
+        keep(news: wantsNews, lineups: wantsLineups, results: wantsResults)
         if wanted { system.register() }
         await sync()
     }
@@ -86,14 +89,16 @@ final class PushModel {
     }
 
     var registration: Registration? {
-        token.map { Registration(token: $0, sandbox: Self.sandbox, news: news, lineups: lineups) }
+        token.map { Registration(token: $0, sandbox: Self.sandbox, news: news, lineups: lineups, results: results) }
     }
 
-    private func keep(news: Bool, lineups: Bool) {
+    private func keep(news: Bool, lineups: Bool, results: Bool) {
         self.news = news
         self.lineups = lineups
+        self.results = results
         defaults.set(news, forKey: "pushNews")
         defaults.set(lineups, forKey: "pushLineups")
+        defaults.set(results, forKey: "pushResults")
     }
 }
 

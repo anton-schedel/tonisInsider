@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Article, Lineup } from "../../scraper/types.ts";
 import {
-  apnsToken, forgetSeenFeed, inLineup, isDeviceToken, isNewsFor, lineupFor, lineupNames, lineupNotice, newsNotice, noticeFor, pushFeed, pushRound,
-  sendNotice, squadRows, type Apns, type PushFeed, type PushPost, type Watcher,
+  apnsToken, endingMatches, forgetSeenFeed, inLineup, matchKey, pushResults, resultBody, resultFor, resultTitle, isDeviceToken, isNewsFor, lineupFor, lineupNames, lineupNotice, newsNotice, noticeFor, pushFeed, pushRound,
+  sendNotice, squadRows, type Apns, type Finished, type PushFeed, type PushFixture, type PushPost, type Watcher,
 } from "./push.ts";
 
 const bayern = { id: 1, name: "FC Bayern München" };
@@ -39,6 +39,8 @@ describe("pushFeed", () => {
     ]);
     expect(feed.names).toEqual({ 77: { name: "Michael Olise", club: 1 }, 78: { name: "Luis Díaz", club: 1 } });
     expect(feed.generatedAt).toBe("2026-12-05T12:00:00.000Z");
+    // One club alone is no game.
+    expect(feed.fixtures).toEqual([]);
   });
 });
 
@@ -154,11 +156,53 @@ describe("Apple's push service", () => {
   });
 });
 
+const hsv = { id: 9, slug: "hamburger-sv", name: "Hamburger SV" };
+const b04 = { id: 4, slug: "bayer-04-leverkusen", name: "Bayer 04 Leverkusen" };
+const derby: PushFixture = { home: hsv, away: b04, kickoff: "2026-12-05T14:30:00.000Z" };
+
+describe("a result", () => {
+  it("is told with the winner first, by the clubs' short names", () => {
+    expect(resultTitle(derby, [1, 2])).toBe("Leverkusen gewinnt 2:1 gegen Hamburg");
+    expect(resultTitle(derby, [3, 0])).toBe("Hamburg gewinnt 3:0 gegen Leverkusen");
+    expect(resultTitle(derby, [1, 1])).toBe("Hamburg und Leverkusen trennen sich 1:1");
+    expect(resultTitle({ ...derby, home: { id: 99, slug: "sv-neu", name: "SV Neu" } }, [1, 0])).toBe("SV Neu gewinnt 1:0 gegen Leverkusen");
+  });
+
+  it("says what the watcher's players of both clubs scored, the most first", () => {
+    const finished: Finished = {
+      score: [1, 2],
+      home: { players: [{ name: "Glatzel", points: 54 }, { name: "Vuskovic" }] },
+      away: { players: [{ name: "Schick", points: 200 }, { name: "Tah", points: 87 }, { name: "Grimaldo", points: 1 }] },
+    };
+    const names = { 300: { name: "Patrik Schick", club: 4 }, 301: { name: "Alejandro Grimaldo", club: 4 }, 302: { name: "Luka Vuskovic", club: 9 } };
+    const watcher: Watcher = { scout: [300, 301, 302], squad: [{ name: "Schick", clubId: 4 }, { name: "Glatzel", clubId: 9 }, { name: "Olise", clubId: 1 }] };
+    const mine = resultFor(derby, watcher, names, finished)!;
+    // Schick is in the squad and scouted: once.
+    expect(mine).toEqual([{ name: "Schick", points: 200 }, { name: "Glatzel", points: 54 }, { name: "Alejandro Grimaldo", points: 1 }, { name: "Luka Vuskovic" }]);
+    expect(resultBody(mine)).toBe("Schick 200 · Glatzel 54 · Alejandro Grimaldo 1 Punkte · Luka Vuskovic ohne Einsatz");
+    expect(resultBody([{ name: "Schick", points: 200 }])).toBe("Schick mit 200 Punkten");
+    expect(resultBody([{ name: "Grimaldo", points: 1 }])).toBe("Grimaldo mit 1 Punkt");
+    expect(resultBody([{ name: "Tah", points: -3 }])).toBe("Tah mit -3 Punkten");
+    expect(resultBody([{ name: "Vuskovic" }])).toBe("Vuskovic ohne Einsatz");
+    expect(resultFor(derby, { scout: [], squad: [{ name: "Olise", clubId: 1 }] }, names, finished)).toBeUndefined();
+  });
+
+  it("is looked for from the 105th minute after kickoff, for five hours", () => {
+    const at = (minutes: number) => Date.parse(derby.kickoff) + minutes * 60_000;
+    expect(endingMatches([derby], at(104))).toEqual([]);
+    expect(endingMatches([derby], at(105))).toEqual([derby]);
+    expect(endingMatches([derby], at(300))).toEqual([derby]);
+    expect(endingMatches([derby], at(301))).toEqual([]);
+    expect(endingMatches(undefined, at(120))).toEqual([]);
+    expect(matchKey(derby)).toBe("hamburger-sv:bayer-04-leverkusen:2026-12-05T14:30:00.000Z");
+  });
+});
+
 describe("pushRound", () => {
   /** D1 played by SQLite, with the real tables. */
   function d1() {
     const db = new DatabaseSync(":memory:");
-    for (const file of ["0002_scout.sql", "0009_push.sql"]) db.exec(readFileSync(new URL(`../../migrations/${file}`, import.meta.url), "utf8"));
+    for (const file of ["0002_scout.sql", "0009_push.sql", "0010_push_web.sql", "0011_push_results.sql"]) db.exec(readFileSync(new URL(`../../migrations/${file}`, import.meta.url), "utf8"));
     const statement = (query: string, values: unknown[] = []) => ({
       bind: (...v: unknown[]) => statement(query, v),
       all: async <T>() => ({ results: db.prepare(query).all(...(values as never[])) as T[] }),
@@ -219,7 +263,6 @@ describe("pushRound", () => {
 
   it("tells browsers the same way, each by its own push service, and does nothing without a key", async () => {
     const t = setup();
-    t.raw.exec(readFileSync(new URL("../../migrations/0010_push_web.sql", import.meta.url), "utf8"));
     const pair = (await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"])) as CryptoKeyPair;
     const p256dh = Buffer.from((await crypto.subtle.exportKey("raw", pair.publicKey)) as ArrayBuffer).toString("base64url");
     const insert = t.raw.prepare("INSERT INTO push_web (endpoint, owner, p256dh, auth, origin, news, lineups, updated_at) VALUES (?, ?, ?, ?, 'https://example.org', ?, 1, 'x')");
@@ -242,6 +285,39 @@ describe("pushRound", () => {
     // With both keys: the three phones (Anna's, Ben's, now Cleo's too) and Anna's browser; Cleo's browser is gone.
     expect(await pushRound({ db: t.db, vapid, apns, fetchFn, now: NOW, feed: async () => feedOf([fresh(602)], "g3") })).toBe(4);
     expect((t.raw.prepare("SELECT owner FROM push_web").all() as { owner: string }[]).map((r) => r.owner)).toEqual(["anna"]);
+  });
+
+  it("tells who wants results how a finished game ended and what their players scored, once", async () => {
+    const t = setup();
+    t.raw.exec(`UPDATE push_devices SET results = 1 WHERE token IN ('aa', 'cc');
+      INSERT INTO push_squad (owner, name, club_id, li_id) VALUES ('anna', 'Schick', 4, NULL), ('ben', 'Tah', 4, NULL);`);
+    const finishedGame: Finished = { score: [1, 2], home: { players: [] }, away: { players: [{ name: "Schick", points: 200 }, { name: "Tah", points: 87 }] } };
+    const report: PushPost = { id: 700, headline: "Schick-Doppelpack: Bayer siegt in Hamburg", publishedAt: "2026-12-05T16:25:00.000Z", club: b04 };
+    const feed: PushFeed = { generatedAt: "g", posts: [report], names, fixtures: [derby] };
+    const asked: string[] = [];
+    const round = (finished: Finished | undefined, now: number) => pushResults({
+      db: t.db, apns, feed, fetchFn: t.fetchFn, now, finished: async (f) => { asked.push(matchKey(f)); return finished; },
+    });
+    const at = (minutes: number) => Date.parse(derby.kickoff) + minutes * 60_000;
+
+    // Too early to be over: nobody is even asked. Then still running: asked, nothing told.
+    expect(await round(finishedGame, at(90))).toBe(0);
+    expect(asked).toEqual([]);
+    expect(await round(undefined, at(106))).toBe(0);
+    expect(t.sent).toEqual([]);
+    // Over: Anna has Schick and wants results. Ben has Tah but didn't ask for them; Cleo has nobody there.
+    expect(await round(finishedGame, at(112))).toBe(1);
+    expect(t.sent.map((s) => [s.url.split("/").pop(), s.body.aps.alert.title, s.body.aps.alert.body, s.body.article])).toEqual([
+      ["aa", "Leverkusen gewinnt 2:1 gegen Hamburg", "Schick mit 200 Punkten", 700],
+    ]);
+    // The next look: told already, nobody asked again.
+    asked.length = 0;
+    expect(await round(finishedGame, at(113))).toBe(0);
+    expect(asked).toEqual([]);
+    expect(t.sent).toHaveLength(1);
+    // Nothing without a key or a feed.
+    expect(await pushResults({ db: t.db, feed, finished: async () => finishedGame, now: at(112) })).toBe(0);
+    expect(await pushResults({ db: t.db, apns, feed: undefined, finished: async () => finishedGame, now: at(112) })).toBe(0);
   });
 
   it("does nothing without a feed", async () => {

@@ -73,7 +73,7 @@ struct SettingsView: View {
     }
 }
 
-/// The two kinds of notifications (Push.swift). They need a login: the site knows the players from the account.
+/// The three kinds of notifications (Push.swift). They need a login: the site knows the players from the account.
 private struct PushSettings: View {
     @Environment(Account.self) private var account
     @Environment(PushModel.self) private var push
@@ -88,6 +88,9 @@ private struct PushSettings: View {
             }
             Toggle(isOn: Binding(get: { push.lineups }, set: { on in Task { await push.set(lineups: on) } })) {
                 label("Aufstellungen", "Sobald eine Startelf feststeht: wer von deinen Spielern beginnt.")
+            }
+            Toggle(isOn: Binding(get: { push.results }, set: { on in Task { await push.set(results: on) } })) {
+                label("Ergebnisse", "Nach dem Abpfiff: das Ergebnis und die Punkte deiner Spieler.")
             }
             if !signedIn {
                 Text("Melde dich unten mit Kickbase oder LigaInsider an: Die Mitteilungen richten sich nach deinem Team und deiner Scoutingliste.")

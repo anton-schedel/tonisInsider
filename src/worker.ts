@@ -5,7 +5,8 @@ import { runDueJobs } from "./lib/coachBotJob.ts";
 import { modelFromEnv } from "./lib/coachBots.ts";
 import { fromCookieResponse, isAppRequest, toCookieRequest } from "./lib/appSession.ts";
 import { fetchOverview, newsWaiting, runRecently } from "./lib/newsWatch.ts";
-import { pushRound, type PushFeed } from "./lib/push.ts";
+import { pushResults, pushRound, type PushFeed } from "./lib/push.ts";
+import { currentScores, finishedMatch } from "./lib/resultsServer.ts";
 import { parseVapidKey } from "./lib/webPush.ts";
 import type { D1 } from "cloudflare:workers";
 
@@ -50,11 +51,14 @@ async function tellPhones(env: Env): Promise<void> {
     ? { key: env.APNS_KEY, keyId: env.APNS_KEY_ID, teamId: env.APNS_TEAM_ID, topic: env.APNS_TOPIC } : undefined;
   const vapid = parseVapidKey(env.VAPID_KEY);
   if (!env.COMMENTS || (!apns && !vapid)) return;
-  const sent = await pushRound({
-    db: env.COMMENTS as unknown as Parameters<typeof pushRound>[0]["db"], apns, vapid,
-    feed: () => env.ASSETS.fetch("https://assets.local/data/push-feed.json").then((r) => (r.ok ? (r.json() as Promise<PushFeed>) : undefined)).catch(() => undefined),
-  });
-  if (sent) console.log(`push: ${sent} sent`);
+  const db = env.COMMENTS as unknown as Parameters<typeof pushRound>[0]["db"];
+  const feed = await env.ASSETS.fetch("https://assets.local/data/push-feed.json").then((r) => (r.ok ? (r.json() as Promise<PushFeed>) : undefined)).catch(() => undefined);
+  const posts = await pushRound({ db, apns, vapid, feed: async () => feed });
+  // The scores are asked once per look, and only when a game that may be over is still open.
+  let scores: ReturnType<typeof currentScores> | undefined;
+  const clubs = async () => feed?.fixtures?.flatMap((f) => [f.home, f.away]);
+  const results = await pushResults({ db, apns, vapid, feed, finished: (fixture) => finishedMatch(fixture, () => (scores ??= currentScores(clubs))) });
+  if (posts || results) console.log(`push: ${posts + results} sent`);
 }
 
 /** When in the minute the looks happen: a cron comes once a minute at best, so the two more wait in the same call. */

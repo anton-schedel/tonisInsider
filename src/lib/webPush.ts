@@ -81,10 +81,13 @@ export function isSubscription(value: { endpoint?: unknown; p256dh?: unknown; au
 }
 
 /** sent: the push service took it. gone: the browser unsubscribed (or the subscription was never good). */
+export type WebSent = { result: "sent" | "gone" | "failed"; /** The push service's answer, or why there was none. */ detail: string };
+
+/** `article` missing (a result without its match report yet): the notice opens the site itself. */
 export async function sendWeb(
   fetchFn: Fetch, key: VapidKey, subject: string, subscription: WebSubscription,
-  notice: { title: string; body: string; article: number }, now: number,
-): Promise<"sent" | "gone" | "failed"> {
+  notice: { title: string; body: string; article?: number; key?: string }, now: number,
+): Promise<WebSent> {
   try {
     const res = await fetchFn(subscription.endpoint, {
       method: "POST",
@@ -92,14 +95,15 @@ export async function sendWeb(
         authorization: await vapidHeader(key, subscription.endpoint, subject, now),
         "content-encoding": "aes128gcm", "content-type": "application/octet-stream",
         // News an hour old is no news; and a corrected post replaces its notification while it waits.
-        ttl: "3600", urgency: "high", topic: `article-${notice.article}`,
+        ttl: "3600", urgency: "high", topic: notice.key ?? `article-${notice.article}`,
       },
-      body: await encrypt(JSON.stringify(notice), subscription),
+      body: await encrypt(JSON.stringify({ title: notice.title, body: notice.body, ...(notice.article ? { article: notice.article } : {}) }), subscription),
       signal: AbortSignal.timeout(10_000),
     });
-    if (res.ok) return "sent";
-    return res.status === 404 || res.status === 410 ? "gone" : "failed";
-  } catch {
-    return "failed";
+    if (res.ok) return { result: "sent", detail: String(res.status) };
+    const text = (await res.text().catch(() => "")).replace(/\s+/g, " ").slice(0, 160);
+    return { result: res.status === 404 || res.status === 410 ? "gone" : "failed", detail: `${res.status} ${text}`.trim() };
+  } catch (e) {
+    return { result: "failed", detail: e instanceof Error ? `${e.name}: ${e.message}` : String(e) };
   }
 }

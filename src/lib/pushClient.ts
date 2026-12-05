@@ -1,17 +1,19 @@
 import { fromB64url } from "./webPush.ts";
 
-// The notifications' two switches on the Einstellungen page (the website's side of webPush.ts). What the reader
+// The notifications' three switches on the Einstellungen page (the website's side of webPush.ts). What the reader
 // chose is kept in this browser (localStorage) next to the browser's own subscription; the site is told both.
 
-export type Kinds = { news: boolean; lineups: boolean };
+export type Kinds = { news: boolean; lineups: boolean; results: boolean };
+const NONE: Kinds = { news: false, lineups: false, results: false };
+const any = (k: Kinds) => k.news || k.lineups || k.results;
 const STORE = "push";
 
 export function readKinds(raw: string | null): Kinds {
   try {
     const k = JSON.parse(raw ?? "{}") as Partial<Kinds>;
-    return { news: k.news === true, lineups: k.lineups === true };
+    return { news: k.news === true, lineups: k.lineups === true, results: k.results === true };
   } catch {
-    return { news: false, lineups: false };
+    return { ...NONE };
   }
 }
 
@@ -68,7 +70,7 @@ export async function pushSettings(doc: Document): Promise<void> {
     const why = blocked({ supported, iosTab, signedIn: signedIn(), permission: supported ? Notification.permission : "default" });
     // Only what the browser really is subscribed to counts as on.
     const have = supported && !why ? await subscription(false).catch(() => undefined) : undefined;
-    const kinds = have ? readKinds(localStorage.getItem(STORE)) : { news: false, lineups: false };
+    const kinds = have ? readKinds(localStorage.getItem(STORE)) : { ...NONE };
     for (const box of boxes) {
       box.checked = kinds[box.dataset.pushKind as keyof Kinds];
       box.disabled = !!why;
@@ -81,7 +83,7 @@ export async function pushSettings(doc: Document): Promise<void> {
       const kinds = Object.fromEntries(boxes.map((b) => [b.dataset.pushKind, b.checked])) as Kinds;
       for (const b of boxes) b.disabled = true;
       try {
-        if (kinds.news || kinds.lineups) {
+        if (any(kinds)) {
           const sub = await subscription(true);
           if (!sub || !(await tell(sub, kinds))) throw new Error("not kept");
         } else {
@@ -91,7 +93,7 @@ export async function pushSettings(doc: Document): Promise<void> {
         localStorage.setItem(STORE, JSON.stringify(kinds));
         await draw();
         // Mein Team keeps the squad for the notifications when it loads: once now, so they start without opening it.
-        if ((kinds.news || kinds.lineups) && /(?:^|; )kbin=1/.test(document.cookie)) void fetch("/mein-team/").catch(() => {});
+        if (any(kinds) && /(?:^|; )kbin=1/.test(document.cookie)) void fetch("/mein-team/").catch(() => {});
       } catch {
         await draw();
         if (!note.textContent) say("Das hat gerade nicht geklappt. Versuch es gleich nochmal.");
