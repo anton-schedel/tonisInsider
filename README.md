@@ -1,6 +1,14 @@
 # TonInsider
 
-Private, ad-free reader for ligainsider.de news and predicted Bundesliga XIs. Only for me and friends: not indexed, not public.
+A fast, ad-free Bundesliga companion built on top of [LigaInsider](https://www.ligainsider.de/): every news post and predicted XI within minutes of publication, joined with your Kickbase squad, live matchday points and bookmaker odds. Web, desktop and a native iOS app, with push notifications on all of them.
+
+- **News & lineups:** LigaInsider's posts, predicted and confirmed XIs, match reports with grades, and the comment threads, in a clean reader without ads.
+- **Kickbase built in:** log in once to see your squad on the pitch, live points from kickoff, substitutions and the bench, plus a scout list for players you're watching.
+- **Match intelligence:** win and goal chances from bookmaker odds on every match card, live scores and final results.
+- **Push notifications:** news about your players, confirmed lineups with who starts, and the result with your players' points after the final whistle.
+- **Everywhere:** responsive web, a sidebar layout on wide screens, an installable web app, and a SwiftUI iPhone app (`ios/`).
+
+Private and invite-only: not indexed by search engines. All content belongs to [ligainsider.de](https://www.ligainsider.de/).
 
 ## How it works
 
@@ -22,7 +30,7 @@ The site is a Cloudflare Worker built with Astro's Cloudflare adapter: static pa
 
 1. **Cloudflare:** create an API token with "Workers Scripts: Edit" (plus "Account Settings: Read"), and note your account ID.
 2. **Pick an unguessable name**, e.g. `ligainsider-ba52`. The site URL becomes `https://<name>.<your-subdomain>.workers.dev`. Don't connect the Worker to GitHub in the Cloudflare dashboard: the workflow deploys it, and a Git-connected build would publish an empty site.
-3. **GitHub:** a **public** repo (public = unlimited free Actions minutes; it only contains code).
+3. **GitHub:** a **public** repo (public repos get unlimited free Actions minutes).
 4. In the repo settings → Secrets and variables → Actions:
    - Secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`
    - Variables: `CF_PAGES_PROJECT` = `<name>`, `SITE_URL` = `https://<name>.<your-subdomain>.workers.dev`
