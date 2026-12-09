@@ -6,6 +6,7 @@ import { contenders, rivalGaps, versus, type Rival } from "../../../lib/leagueRi
 import { mapClubs, matchSquad, type MyPlayer } from "../../../lib/match.ts";
 import { chancesFor } from "../../../lib/odds.ts";
 import { loadSnapshot } from "../../../lib/snapshotServer.ts";
+import { askClaude } from "../../../lib/claude.ts";
 import { askModel, modelFromEnv } from "../../../lib/coachBots.ts";
 import { ANALYSIS_TTL_MS, analysisPrompt, analysisText } from "../../../lib/leagueAnalysis.ts";
 import { advance, leagueView, STATE_VERSION, type LeagueState } from "../../../lib/leagueMoneyLoad.ts";
@@ -86,8 +87,10 @@ export const GET: APIRoute = async ({ url, cookies, locals }) => {
     // The written outlook (lib/leagueAnalysis.ts): the kept one while it is fresh; else it is written after this
     // answer is out (analysis: "pending" — the page asks again), where a model is set up.
     let analysis: string[] | "pending" | undefined;
+    // Claude where the Worker has Anthropic's key, else the model the bot comments use.
+    const claudeKey = env.ANTHROPIC_API_KEY;
     const model = modelFromEnv(env);
-    if (me && model) {
+    if (me && (claudeKey || model)) {
       const day = view.day + 1;
       const kept = await db.prepare("SELECT text, created_at FROM league_analysis WHERE league = ? AND manager = ? AND day = ?")
         .bind(league, me.id, day).first<{ text: string; created_at: string }>();
@@ -95,7 +98,10 @@ export const GET: APIRoute = async ({ url, cookies, locals }) => {
       else {
         analysis = "pending";
         const prompt = analysisPrompt({ day, managers: view.managers, rivals, far: close.far, mine });
-        later(locals)(askModel(model, prompt, fetch, 60_000).then(async (raw) => {
+        const written = claudeKey
+          ? askClaude(claudeKey, prompt).then((answer) => (console.log(`league analysis: claude, ${answer.inputTokens} in, ${answer.outputTokens} out`), answer.text))
+          : askModel(model!, prompt, fetch, 60_000);
+        later(locals)(written.then(async (raw) => {
           const text = analysisText(raw);
           if (!text.length) return;
           await db.prepare("INSERT INTO league_analysis (league, manager, day, text, created_at) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(league, manager, day) DO UPDATE SET text = ?4, created_at = ?5")

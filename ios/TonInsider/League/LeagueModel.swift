@@ -20,7 +20,7 @@ final class LeagueModel {
     /// A league not read before takes a few requests; more than this many means something is stuck.
     static let maxSteps = 40
     /// While the outlook is being written: asked again this often.
-    static let outlookTries = 4
+    static let outlookTries = 8
 
     init(api: API = .shared, pause: Duration = .seconds(5)) {
         self.api = api

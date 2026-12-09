@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0",
     "@astrojs/cloudflare": "^14.3.4",
     "@tailwindcss/vite": "^4.3.3",
     "astro": "^7.3.6",

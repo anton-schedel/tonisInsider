@@ -22,6 +22,8 @@ declare module "cloudflare:workers" {
     LLM_API_KEY?: string;
     LLM_BASE_URL?: string;
     LLM_MODEL?: string;
+    /** Anthropic's API key: with it, Claude writes Liga's outlook (lib/claude.ts) instead of the model above. */
+    ANTHROPIC_API_KEY?: string;
   };
   /** The part of Cloudflare's D1 API used here. */
   export type D1Statement = {

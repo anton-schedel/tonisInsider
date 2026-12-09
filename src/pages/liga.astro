@@ -64,7 +64,7 @@ import SectionHead from "../components/SectionHead.astro";
 
   type Answer = ({ done: true; rivals: Rival[]; far?: string; matchups?: Matchups; analysis?: string[] | "pending" } & LeagueView) | { done: false; progress: number };
   /** While the outlook is being written: asked again this often, this far apart. */
-  const ANALYSIS_TRIES = 4, ANALYSIS_WAIT_MS = 5000;
+  const ANALYSIS_TRIES = 8, ANALYSIS_WAIT_MS = 5000;
   /** A league not read before takes a few requests; more than this many means something is stuck. */
   const MAX_STEPS = 40;
   let run = 0;
