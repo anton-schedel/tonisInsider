@@ -10,11 +10,14 @@ struct MyTeamView: View {
     @State private var logoutProblem: String?
     @State private var loggingOut = false
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(SettingsView.premiumKey) private var premium = false
 
     var body: some View {
+        @Bindable var tabs = tabs
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                PageHeader(title: "Mein Team")
+                // On a phone that unlocked it (Einstellungen: seven taps on the build number): the way to Liga.
+                PageHeader(title: "Mein Team", accessory: premium ? AnyView(LeagueButton { tabs.league = true }) : nil)
                 if let team = model.team {
                     content(team)
                 } else if model.loading {
@@ -42,6 +45,7 @@ struct MyTeamView: View {
         .playerCard($card)
         .alert(logoutProblem ?? "", isPresented: Binding(get: { logoutProblem != nil }, set: { if !$0 { logoutProblem = nil } })) {}
         .withSiteRoutes()
+        .navigationDestination(isPresented: $tabs.league) { LeagueView() }
     }
 
     @ViewBuilder private func content(_ team: AppTeam) -> some View {

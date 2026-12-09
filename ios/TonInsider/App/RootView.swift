@@ -5,16 +5,21 @@ import SwiftUI
 final class Tabs {
     enum Tab: String { case news, lineups, myTeam, scouting, settings }
     var selected: Tab = .news
+    /// Liga is open on top of Mein Team (the button there, or "Zur Liga" after unlocking it).
+    var league = false
 
     init() {
         #if DEBUG
         // Screenshots: launch with -TITab lineups
         if let raw = UserDefaults.standard.string(forKey: "TITab"), let tab = Tab(rawValue: raw) { selected = tab }
+        // -TILeague YES: Liga open on Mein Team.
+        if UserDefaults.standard.bool(forKey: "TILeague") { selected = .myTeam; league = true }
         #endif
     }
 }
 
-/// The website's five tabs, each with its own navigation stack (so every tab keeps its place).
+/// The website's five tabs, each with its own navigation stack (so every tab keeps its place). The site's sixth,
+/// Liga, is a button on Mein Team here (an iPhone's tab bar holds five; a sixth would push two under "More").
 struct RootView: View {
     typealias Tab = Tabs.Tab
     @State private var tabs = Tabs()

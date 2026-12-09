@@ -7,12 +7,29 @@ enum Appearance: String {
     var scheme: ColorScheme { self == .light ? .light : .dark }
 }
 
-/// Einstellungen (src/pages/einstellungen.astro): appearance, the Kickbase and the LigaInsider login.
+/// Einstellungen (src/pages/einstellungen.astro): appearance, the Kickbase and the LigaInsider login; at the foot
+/// the build number, which seven quick taps turn into the key for Liga (a button on Mein Team from then on).
 struct SettingsView: View {
+    /// Whether this phone has unlocked Liga.
+    static let premiumKey = "premium"
+
     @Environment(Account.self) private var account
+    @Environment(Tabs.self) private var tabs
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage("appearance") private var appearance: Appearance?
+    @AppStorage(SettingsView.premiumKey) private var premium = false
     @State private var logoutProblem: String?
+    @State private var taps = SecretTaps()
+    @State private var unlocked: Bool = {
+        #if DEBUG
+        // Screenshots: launch with -TIUnlock YES (and -TITab settings) to see "Premium unlocked".
+        return UserDefaults.standard.bool(forKey: "TIUnlock")
+        #else
+        return false
+        #endif
+    }()
+
+    private var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "" }
 
     var body: some View {
         ScrollView {
@@ -54,6 +71,17 @@ struct SettingsView: View {
                     Text("Passwörter bleiben verschlüsselt nur auf diesem iPhone, im Schlüsselbund. Auf dem Server werden sie nicht gespeichert. Die beiden Konten sind unabhängig.")
                         .font(.system(size: 12)).foregroundStyle(Color.tiMuted)
                 }
+                // The build this app is. Seven quick taps unlock Liga, once; after that nothing happens.
+                Text("Build \(build)")
+                    .font(.system(size: 11)).monospacedDigit().foregroundStyle(Color.tiMuted).opacity(0.6)
+                    .padding(.vertical, 8).padding(.trailing, 24)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        guard taps.tap(), !premium else { return }
+                        premium = true
+                        unlocked = true
+                    }
+                    .accessibilityHidden(true)
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 32)
@@ -63,6 +91,13 @@ struct SettingsView: View {
         .navigationTitle("Einstellungen")
         .tabRoot()
         .alert(logoutProblem ?? "", isPresented: Binding(get: { logoutProblem != nil }, set: { if !$0 { logoutProblem = nil } })) {}
+        .fullScreenCover(isPresented: $unlocked) {
+            PremiumUnlocked {
+                unlocked = false
+                tabs.selected = .myTeam
+                tabs.league = true
+            }
+        }
     }
 
     private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
