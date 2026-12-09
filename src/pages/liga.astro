@@ -60,9 +60,9 @@ import SectionHead from "../components/SectionHead.astro";
   import { initials } from "../lib/format.ts";
   import { mio } from "../lib/leagueMoney.ts";
   import type { LeagueManager, LeagueView } from "../lib/leagueMoneyLoad.ts";
-  import type { Rival, RivalPlayer } from "../lib/leagueRivals.ts";
+  import { matchupLine, type Matchups, type Rival, type RivalPlayer } from "../lib/leagueRivals.ts";
 
-  type Answer = ({ done: true; rivals: Rival[]; far?: string; analysis?: string[] | "pending" } & LeagueView) | { done: false; progress: number };
+  type Answer = ({ done: true; rivals: Rival[]; far?: string; matchups?: Matchups; analysis?: string[] | "pending" } & LeagueView) | { done: false; progress: number };
   /** While the outlook is being written: asked again this often, this far apart. */
   const ANALYSIS_TRIES = 4, ANALYSIS_WAIT_MS = 5000;
   /** A league not read before takes a few requests; more than this many means something is stuck. */
@@ -135,6 +135,8 @@ import SectionHead from "../components/SectionHead.astro";
     for (const l of lines.length ? lines : [r.looked ? "Seine Elf ist komplett." : "Kein Team zu sehen."]) {
       text.appendChild(h("p", "mt-1 text-[14px] leading-snug text-pretty", l));
     }
+    // How his eleven's games look by the odds, against yours.
+    if (r.matchups) text.appendChild(h("p", "mt-1 text-[14px] leading-snug text-pretty text-muted", matchupLine(r.matchups, r.versus).replace(/ %/g, "\u00a0%")));
     return li;
   }
 
@@ -210,8 +212,8 @@ import SectionHead from "../components/SectionHead.astro";
         progress.hidden = true;
         root.querySelector("[data-league-rivals-list]")!.replaceChildren(...data.rivals.map(rivalRow));
         const far = root.querySelector<HTMLElement>("[data-league-far]")!;
-        far.textContent = data.far ?? "";
-        far.hidden = !data.far;
+        far.textContent = [data.far, data.matchups && matchupLine(data.matchups, undefined, true).replace(/ %/g, "\u00a0%")].filter(Boolean).join(" ");
+        far.hidden = !far.textContent;
         rivals.hidden = data.rivals.length === 0;
         const habits = data.managers.filter((m) => !m.me && m.active && m.bids);
         root.querySelector("[data-league-bids-list]")!.replaceChildren(...habits.map(bidRow));

@@ -14,8 +14,8 @@ export type AnalysisInput = {
   rivals: Rival[];
   /** What is said about the one right above you when he is out of reach. */
   far?: string;
-  /** Your own eleven's gaps, reckoned like a rival's. */
-  mine?: Pick<Rival, "out" | "doubtful">;
+  /** Your own eleven's gaps and games, reckoned like a rival's. */
+  mine?: Pick<Rival, "out" | "doubtful" | "matchups">;
 };
 
 const SYSTEM = [
@@ -25,6 +25,7 @@ const SYSTEM = [
   "- Seine Konkurrenten sind nur die Manager unter \"konkurrenten\" (in Reichweite nach Punkten).",
   "- \"punkteAbstand\" ist aus seiner Sicht. Positiv: der Konkurrent liegt vor ihm, den will er einholen. Negativ: er liegt hinter ihm und will ihn einholen. Schreib entsprechend \"vor dir\" oder \"hinter dir\"; wer vor ihm liegt, ist ein Ziel und nie eine \"Gefahr\".",
   "- \"ausserReichweite\" nennt den Manager direkt vor ihm, wenn der Rückstand für einen Spieltag zu groß ist. Das bleibt sein Ziel: höchstens ein Halbsatz, dass dieser Rückstand nicht an einem Spieltag aufzuholen ist. Nie \"keine Gefahr\".",
+  "- \"spiele\" beschreibt die Gegner am Spieltag nach Wettquoten: \"siegchance\" ist die durchschnittliche Siegchance der Vereine seiner Startelf-Spieler in Prozent, \"beiFavoriten\" wie viele davon bei einem Favoriten spielen; \"gegenDich\" sagt, ob die Spiele des Konkurrenten leichter, schwerer oder ähnlich sind wie seine. Nenne in einem Satz, wer die leichteren Spiele hat, wenn es einen Unterschied gibt.",
   "- Sag zuerst, bei welchem Konkurrenten die Elf geschwächt ist. \"fehlen\" sind sichere Ausfälle; \"fraglich\" ist offen (auch \"nicht in der erwarteten Startelf\" heißt nur: nicht eingeplant) und darf nie als Ausfall dargestellt werden. Keine Vorhersage, wie sich der Abstand entwickelt.",
   "- Dann der Transfermarkt: wer mehr bieten kann als er, wer kaum noch, und wie man die Konkurrenten überbietet (\"gebote\" beschreibt ihre Gewohnheit, \"tipp\" was dagegen hilft).",
   "- Zum Schluss, was er selbst tun muss: ist sein Kontostand negativ, muss er bis zum Anpfiff ins Plus, sonst gibt es keine Punkte; fehlen ihm selbst Spieler, nenne sie.",
@@ -33,6 +34,7 @@ const SYSTEM = [
 ].join("\n");
 
 const millions = (n: number) => Math.round(n / 100_000) / 10;
+const games = (m: NonNullable<Rival["matchups"]>) => ({ siegchance: m.win, beiFavoriten: m.favourites, spieler: m.players });
 
 /** What the model is asked. */
 export function analysisPrompt(input: AnalysisInput): { system: string; user: string } {
@@ -41,11 +43,12 @@ export function analysisPrompt(input: AnalysisInput): { system: string; user: st
   const money = (m: LeagueManager) => ({ kontoMio: millions(m.cash), kannBietenMio: millions(m.room) });
   const data = {
     spieltag: input.day,
-    du: me && { platz: me.place, punkte: me.seasonPoints, ...money(me), fehlen: input.mine?.out ?? [], fraglich: input.mine?.doubtful ?? [] },
+    du: me && { platz: me.place, punkte: me.seasonPoints, ...money(me), fehlen: input.mine?.out ?? [], fraglich: input.mine?.doubtful ?? [], ...(input.mine?.matchups ? { spiele: games(input.mine.matchups) } : {}) },
     konkurrenten: input.rivals.map((r) => {
       const m = byId.get(r.id);
       return {
         name: r.name, platz: r.place, punkteAbstand: r.gap, fehlen: r.out, fraglich: r.doubtful,
+        ...(r.matchups ? { spiele: { ...games(r.matchups), gegenDich: r.versus } } : {}),
         ...(m ? { ...money(m), gebote: m.bids?.text, tipp: m.bids?.tip } : {}),
       };
     }),

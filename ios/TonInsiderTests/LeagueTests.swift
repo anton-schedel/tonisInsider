@@ -7,7 +7,7 @@ extension NetworkTests {
     struct LeagueTests {
         private static let done = #"""
         {"done":true,"name":"Liga","day":12,"notes":["Im Minus: du (−2,2 Mio.)."],"far":"Kev auf Platz 1 ist 1.677 Punkte weg.","analysis":ANALYSIS,
-         "rivals":[{"id":"2","name":"David","picture":"https://kickbase.b-cdn.net/user/x.jpe","place":3,"gap":-430,"out":[{"name":"Kane","reason":"verletzt"}],"doubtful":[],"looked":11}],
+         "rivals":[{"id":"2","name":"David","picture":"https://kickbase.b-cdn.net/user/x.jpe","place":3,"gap":-430,"out":[{"name":"Kane","reason":"verletzt"}],"doubtful":[],"looked":11,"matchups":{"win":41,"favourites":3,"players":11},"versus":"schwerer"}],"matchups":{"win":48,"favourites":5,"players":11},
          "managers":[
           {"id":"1","name":"Anton","me":true,"active":true,"cash":-2164339,"exact":true,"limit":-95123000,"room":92958661,"teamValue":288250000,"start":50000000,"transfers":-89796339,"undone":0,"points":12832000,"rewards":[{"label":"Spieltagssiege","count":2,"amount":2000000}],"bonus":10150000,"bonusDays":121,"base":-12314339,"seasonPoints":12832,"place":2},
           {"id":"2","name":"David","me":false,"active":true,"cash":-3400000.5,"exact":false,"limit":-79400000,"room":76000000,"teamValue":240600000,"start":50000000,"transfers":-136070000,"undone":50000000,"points":12402000,"rewards":[],"bonus":10200000,"bids":{"text":"Glatte Gebote, auf 1.000 genau (122 von 148 Käufen).","tip":"Ein paar Euro über der glatten Zahl reichen."},"trade":"58 % mit Gewinn, +74,3 Mio. · meist 5 Tage gehalten","dearest":"Kane, 76,6 Mio."}]}
@@ -25,6 +25,8 @@ extension NetworkTests {
             let rival = try #require(league.rivals?.first)
             #expect(rival.gapText == "430 Pkt. hinter dir")
             #expect(rival.lines == ["Fehlen: Kane (verletzt)."])
+            #expect(rival.matchups?.line(versus: rival.versus) == "Spiele: Ø 41\u{a0}% Siegchance, 3 von 11 bei Favoriten, schwerer als deine.")
+            #expect(league.matchups?.line(mine: true) == "Deine Spiele: Ø 48\u{a0}% Siegchance, 5 von 11 bei Favoriten.")
             #expect(try JSONDecoder.site.decode(League.self, from: answer(#""pending""#)).analysis == .pending)
             #expect(try JSONDecoder.site.decode(League.self, from: Data(#"{"done":false,"progress":0.25}"#.utf8)) == League(done: false, progress: 0.25))
         }

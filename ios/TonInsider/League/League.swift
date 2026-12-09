@@ -16,7 +16,22 @@ struct League: Decodable, Equatable {
     var rivals: [Rival]?
     /// What is said about the one right above you when he is out of reach.
     var far: String?
+    /// How your own eleven's games look by the odds.
+    var matchups: Matchups?
     var analysis: Analysis?
+
+    /// The average chance that a player's club wins, how many play for a favourite, of how many players.
+    struct Matchups: Decodable, Equatable {
+        var win: Int
+        var favourites: Int
+        var players: Int
+
+        /// "Spiele: Ø 44 % Siegchance, 3 von 11 bei Favoriten, schwerer als deine." (src/lib/leagueRivals.ts matchupLine)
+        func line(versus: String? = nil, mine: Bool = false) -> String {
+            let tail = versus.map { ", \($0 == "ähnlich" ? "ähnlich wie deine" : "\($0) als deine")" } ?? ""
+            return "\(mine ? "Deine Spiele" : "Spiele"): Ø \(win)\u{a0}% Siegchance, \(favourites) von \(players) bei Favoriten\(tail)."
+        }
+    }
 
     /// The written outlook: its paragraphs, or "pending" while the site has it written.
     enum Analysis: Decodable, Equatable {
@@ -69,6 +84,9 @@ struct League: Decodable, Equatable {
         var doubtful: [Player]
         /// How many of his players were looked at.
         var looked: Int
+        /// How his eleven's games look, and against yours: "leichter", "schwerer" or "ähnlich".
+        var matchups: League.Matchups?
+        var versus: String?
 
         struct Player: Decodable, Equatable { var name: String; var reason: String }
     }

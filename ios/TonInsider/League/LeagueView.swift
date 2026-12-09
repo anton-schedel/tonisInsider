@@ -108,7 +108,8 @@ struct LeagueView: View {
         }
         if let rivals = league.rivals, !rivals.isEmpty {
             section("Deine Konkurrenten") {
-                if let far = league.far { Text(far).font(.system(size: 15)).padding(.top, 4).padding(.bottom, 4) }
+                let intro = [league.far, league.matchups?.line(mine: true)].compactMap { $0 }.joined(separator: " ")
+                if !intro.isEmpty { Text(intro).font(.system(size: 15)).padding(.top, 4).padding(.bottom, 4) }
                 rows(rivals) { rival in
                     HStack(alignment: .top, spacing: 12) {
                         Avatar(url: siteURL(rival.picture), name: rival.name, size: 40)
@@ -119,6 +120,9 @@ struct LeagueView: View {
                                 Text(rival.gapText).font(.system(size: 13)).foregroundStyle(Color.tiMuted).monospacedDigit()
                             }
                             ForEach(rival.lines, id: \.self) { Text($0).font(.system(size: 14)) }
+                            if let matchups = rival.matchups {
+                                Text(matchups.line(versus: rival.versus)).font(.system(size: 14)).foregroundStyle(Color.tiMuted)
+                            }
                         }
                     }
                     .padding(.vertical, 12)

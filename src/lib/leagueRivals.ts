@@ -5,6 +5,13 @@ import type { KbSquadPlayer } from "./kickbase.ts";
 import type { MyPlayer } from "./match.ts";
 
 export type RivalPlayer = { name: string; reason: string };
+/**
+ * How an eleven's games look by the bookmakers: the average chance that a player's club wins, how many play for a
+ * favourite, and of how many players a game with odds was found.
+ */
+export type Matchups = { win: number; favourites: number; players: number };
+/** A club counts as favourite from this win chance (as on Mein Team). */
+export const FAVOURITE = 55;
 export type Rival = {
   id: string; name: string; picture?: string; place?: number;
   /** His season points minus yours. */
@@ -13,7 +20,22 @@ export type Rival = {
   out: RivalPlayer[]; doubtful: RivalPlayer[];
   /** How many of his players were looked at. */
   looked: number;
+  matchups?: Matchups;
+  /** His games against yours: "leichter", "schwerer" or "ähnlich" (within three points of win chance). */
+  versus?: "leichter" | "schwerer" | "ähnlich";
 };
+
+/** "Spiele: Ø 44 % Siegchance, 3 von 11 bei Favoriten, schwerer als deine." (mine: "Deine Spiele: …") */
+export function matchupLine(m: Matchups, vs?: Rival["versus"], mine = false): string {
+  const tail = vs ? `, ${vs === "ähnlich" ? "ähnlich wie deine" : `${vs} als deine`}` : "";
+  return `${mine ? "Deine Spiele" : "Spiele"}: Ø ${m.win} % Siegchance, ${m.favourites} von ${m.players} bei Favoriten${tail}.`;
+}
+
+/** An eleven's games against yours. */
+export function versus(his: Matchups | undefined, mine: Matchups | undefined): Rival["versus"] {
+  if (!his || !mine) return undefined;
+  return his.win - mine.win >= 3 ? "leichter" : mine.win - his.win >= 3 ? "schwerer" : "ähnlich";
+}
 
 type Ranked = { id: string; name: string; place?: number; seasonPoints?: number; active: boolean; me: boolean };
 
@@ -50,10 +72,11 @@ const FITNESS: Record<number, string> = { 1: "verletzt", 4: "im Aufbautraining",
 
 /**
  * What a rival's team is missing. squad: his players matched to LigaInsider's expected elevens (lib/match.ts),
- * in the same order as `players`; lineup: the Kickbase ids of his eleven, where known.
+ * in the same order as `players`; lineup: the Kickbase ids of his eleven, where known; win: the chance that each
+ * player's club wins its next game (percent), where there are odds.
  */
-export function rivalGaps(players: KbSquadPlayer[], squad: MyPlayer[], lineup: string[] | undefined): Pick<Rival, "out" | "doubtful" | "looked"> {
-  const rows = players.map((p, i) => ({ p, li: squad[i] }));
+export function rivalGaps(players: KbSquadPlayer[], squad: MyPlayer[], lineup: string[] | undefined, win: (number | undefined)[] = []): Pick<Rival, "out" | "doubtful" | "looked" | "matchups"> {
+  const rows = players.map((p, i) => ({ p, li: squad[i], win: win[i] }));
   const fielded = lineup?.length ? rows.filter((r) => lineup.includes(r.p.id)) : [];
   const key = (fielded.length >= 7 ? fielded : [...rows].sort((a, b) => b.p.average - a.p.average).slice(0, KEY_PLAYERS))
     .sort((a, b) => b.p.average - a.p.average);
@@ -66,5 +89,9 @@ export function rivalGaps(players: KbSquadPlayer[], squad: MyPlayer[], lineup: s
     else if (li?.status === "bench") doubtful.push({ name: p.name, reason: "nicht in der erwarteten Startelf" });
     else if (li?.status === "alternative") doubtful.push({ name: p.name, reason: "nur Alternative" });
   }
-  return { out, doubtful, looked: key.length };
+  const chances = key.flatMap((r) => (r.win === undefined ? [] : [r.win]));
+  const matchups = chances.length >= 7
+    ? { win: Math.round(chances.reduce((s, c) => s + c, 0) / chances.length), favourites: chances.filter((c) => c >= FAVOURITE).length, players: chances.length }
+    : undefined;
+  return { out, doubtful, looked: key.length, ...(matchups ? { matchups } : {}) };
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { KbSquadPlayer } from "./kickbase.ts";
 import type { MyPlayer, StartStatus } from "./match.ts";
-import { contenders, rivalGaps } from "./leagueRivals.ts";
+import { contenders, matchupLine, rivalGaps, versus } from "./leagueRivals.ts";
 
 const row = (id: string, seasonPoints: number | undefined, over: { me?: boolean; active?: boolean; place?: number } = {}) => ({ id, name: id.toUpperCase(), seasonPoints, me: false, active: true, ...over });
 const ids = (r: { rivals: { id: string }[] }) => r.rivals.map((m) => m.id);
@@ -39,6 +39,22 @@ describe("rivalGaps", () => {
       doubtful: [{ name: "Bank", reason: "nicht in der erwarteten Startelf" }, { name: "Frage", reason: "Muskelprobleme" }, { name: "Knock", reason: "angeschlagen" }],
       looked: 7,
     });
+  });
+
+  it("reckons how his eleven's games look, from seven players with odds on", () => {
+    const players = Array.from({ length: 8 }, (_, i) => player(`p${i}`, 100 - i));
+    const squad = players.map(() => li("start"));
+    const ids = players.map((p) => p.id);
+    expect(rivalGaps(players, squad, ids, [70, 60, 55, 40, 30, 30, 20, undefined]).matchups).toEqual({ win: 44, favourites: 3, players: 7 });
+    expect(rivalGaps(players, squad, ids, [70, 60, 55, 40, 30, 30]).matchups).toBeUndefined();
+    expect([versus({ win: 50, favourites: 4, players: 11 }, { win: 45, favourites: 3, players: 11 }), versus({ win: 40, favourites: 4, players: 11 }, { win: 45, favourites: 3, players: 11 }), versus({ win: 46, favourites: 4, players: 11 }, { win: 45, favourites: 3, players: 11 }), versus(undefined, { win: 45, favourites: 3, players: 11 })])
+      .toEqual(["leichter", "schwerer", "ähnlich", undefined]);
+    const m = { win: 44, favourites: 3, players: 11 };
+    expect([matchupLine(m, "schwerer"), matchupLine(m, "ähnlich"), matchupLine(m, undefined, true)]).toEqual([
+      "Spiele: Ø 44 % Siegchance, 3 von 11 bei Favoriten, schwerer als deine.",
+      "Spiele: Ø 44 % Siegchance, 3 von 11 bei Favoriten, ähnlich wie deine.",
+      "Deine Spiele: Ø 44 % Siegchance, 3 von 11 bei Favoriten.",
+    ]);
   });
 
   it("looks at his best players by points per game without an eleven", () => {

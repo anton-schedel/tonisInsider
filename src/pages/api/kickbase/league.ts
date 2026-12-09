@@ -1,8 +1,10 @@
 import type { APIRoute } from "astro";
 import { env } from "cloudflare:workers";
 import { clubTable, KickbaseAuthError, KickbaseTokenError, leagues, leagueStart, login, managerLineup, managerSquad, managerTransfers, myBalance, ranking, type KbSquadPlayer } from "../../../lib/kickbase.ts";
-import { contenders, rivalGaps, type Rival } from "../../../lib/leagueRivals.ts";
-import { mapClubs, matchSquad } from "../../../lib/match.ts";
+import { toFixtures } from "../../../lib/fixtures.ts";
+import { contenders, rivalGaps, versus, type Rival } from "../../../lib/leagueRivals.ts";
+import { mapClubs, matchSquad, type MyPlayer } from "../../../lib/match.ts";
+import { chancesFor } from "../../../lib/odds.ts";
 import { loadSnapshot } from "../../../lib/snapshotServer.ts";
 import { askModel, modelFromEnv } from "../../../lib/coachBots.ts";
 import { ANALYSIS_TTL_MS, analysisPrompt, analysisText } from "../../../lib/leagueAnalysis.ts";
@@ -59,12 +61,27 @@ export const GET: APIRoute = async ({ url, cookies, locals }) => {
       Object.fromEntries(Object.entries(squads).map(([id, s]) => [id, s.map((p) => p.id)])));
     const me = view.managers.find((m) => m.me);
     const clubs = mapClubs(table, snapshot?.lineups ?? []);
+    // The chance that a player's club wins its next game, by the bookmakers (as on Mein Team).
+    const fixtures = toFixtures(snapshot?.lineups ?? []);
+    const winOf = (p: MyPlayer) => {
+      const fixture = p.lineup && fixtures.find((f) => f.home === p.lineup || f.away === p.lineup);
+      const chances = fixture && chancesFor(fixture, snapshot?.state.odds);
+      return chances && (fixture.home === p.lineup ? chances.home : chances.away);
+    };
+    /** A manager's eleven: what it is missing and how its games look. */
+    const gapsOf = (id: string) => {
+      const squad = squads[id];
+      if (!squad) return undefined;
+      const matched = matchSquad(squad, clubs);
+      return rivalGaps(squad, matched, step.ranking.managers.find((r) => r.id === id)?.lineup, matched.map(winOf));
+    };
+    const mine = me && gapsOf(me.id);
     const close = contenders(view.managers, view.day);
     const rivals: Rival[] = close.rivals.flatMap((m) => {
-      const squad = squads[m.id];
-      if (!squad || !me) return [];
-      const lineup = step.ranking.managers.find((r) => r.id === m.id)?.lineup;
-      return [{ id: m.id, name: m.name, picture: m.picture, place: m.place, gap: (m.seasonPoints ?? 0) - (me.seasonPoints ?? 0), ...rivalGaps(squad, matchSquad(squad, clubs), lineup) }];
+      const gaps = gapsOf(m.id);
+      if (!gaps || !me) return [];
+      const vs = versus(gaps.matchups, mine?.matchups);
+      return [{ id: m.id, name: m.name, picture: m.picture, place: m.place, gap: (m.seasonPoints ?? 0) - (me.seasonPoints ?? 0), ...gaps, ...(vs ? { versus: vs } : {}) }];
     });
     // The written outlook (lib/leagueAnalysis.ts): the kept one while it is fresh; else it is written after this
     // answer is out (analysis: "pending" — the page asks again), where a model is set up.
@@ -77,7 +94,6 @@ export const GET: APIRoute = async ({ url, cookies, locals }) => {
       if (kept && Date.now() - Date.parse(kept.created_at) < ANALYSIS_TTL_MS) analysis = JSON.parse(kept.text) as string[];
       else {
         analysis = "pending";
-        const mine = squads[me.id] && rivalGaps(squads[me.id], matchSquad(squads[me.id], clubs), step.ranking.managers.find((r) => r.id === me.id)?.lineup);
         const prompt = analysisPrompt({ day, managers: view.managers, rivals, far: close.far, mine });
         later(locals)(askModel(model, prompt, fetch, 60_000).then(async (raw) => {
           const text = analysisText(raw);
@@ -87,7 +103,7 @@ export const GET: APIRoute = async ({ url, cookies, locals }) => {
         }).catch((err: Error) => console.error(`league analysis: ${err.message}`)));
       }
     }
-    return { done: true, ...view, rivals, ...(close.far ? { far: close.far } : {}), ...(analysis ? { analysis } : {}) };
+    return { done: true, ...view, rivals, ...(mine?.matchups ? { matchups: mine.matchups } : {}), ...(close.far ? { far: close.far } : {}), ...(analysis ? { analysis } : {}) };
   };
   try {
     let token = cookies.get(TOKEN_COOKIE)?.value ?? (await relogin(cookies, env.CREDENTIALS_KEY, doLogin));
