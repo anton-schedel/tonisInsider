@@ -4,8 +4,20 @@
 import type { LeagueManager } from "./leagueMoneyLoad.ts";
 import type { Rival } from "./leagueRivals.ts";
 
-/** An outlook this old is written anew at the next look. */
-export const ANALYSIS_TTL_MS = 12 * 3600_000;
+/**
+ * One outlook per manager and matchday. Written at the first look after the last matchday, it would be about
+ * Monday's guesses, so it is written once more from this long before the matchday's first kickoff, when the
+ * expected elevens and the odds are the real ones. After that it stays.
+ */
+export const FINAL_FROM_MS = 30 * 3600_000;
+
+/** Whether the kept outlook stays: it is the final one, or it isn't time for the final one yet (or no kickoff is known). */
+export function keepsOutlook(writtenAt: string, firstKickoff: string | undefined, now: number): boolean {
+  const kickoff = Date.parse(firstKickoff ?? "");
+  if (Number.isNaN(kickoff)) return true;
+  const finalFrom = kickoff - FINAL_FROM_MS;
+  return now < finalFrom || Date.parse(writtenAt) >= finalFrom;
+}
 
 export type AnalysisInput = {
   /** The matchday that comes next. */

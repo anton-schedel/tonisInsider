@@ -8,7 +8,7 @@ import { chancesFor } from "../../../lib/odds.ts";
 import { loadSnapshot } from "../../../lib/snapshotServer.ts";
 import { askClaude } from "../../../lib/claude.ts";
 import { askModel, modelFromEnv } from "../../../lib/coachBots.ts";
-import { ANALYSIS_TTL_MS, analysisPrompt, analysisText } from "../../../lib/leagueAnalysis.ts";
+import { analysisPrompt, analysisText, keepsOutlook } from "../../../lib/leagueAnalysis.ts";
 import { advance, leagueView, STATE_VERSION, type LeagueState } from "../../../lib/leagueMoneyLoad.ts";
 import { loadKbHistory } from "../../../lib/kbHistoryServer.ts";
 import { KB_USER_ID_COOKIE, LEAGUE_COOKIE, relogin, TOKEN_COOKIE } from "../../../lib/session.ts";
@@ -84,7 +84,7 @@ export const GET: APIRoute = async ({ url, cookies, locals }) => {
       const vs = versus(gaps.matchups, mine?.matchups);
       return [{ id: m.id, name: m.name, picture: m.picture, place: m.place, gap: (m.seasonPoints ?? 0) - (me.seasonPoints ?? 0), ...gaps, ...(vs ? { versus: vs } : {}) }];
     });
-    // The written outlook (lib/leagueAnalysis.ts): the kept one while it is fresh; else it is written after this
+    // The written outlook (lib/leagueAnalysis.ts): the kept one of this matchday; else it is written after this
     // answer is out (analysis: "pending" — the page asks again), where a model is set up.
     let analysis: string[] | "pending" | undefined;
     // Claude where the Worker has Anthropic's key, else the model the bot comments use.
@@ -94,7 +94,9 @@ export const GET: APIRoute = async ({ url, cookies, locals }) => {
       const day = view.day + 1;
       const kept = await db.prepare("SELECT text, created_at FROM league_analysis WHERE league = ? AND manager = ? AND day = ?")
         .bind(league, me.id, day).first<{ text: string; created_at: string }>();
-      if (kept && Date.now() - Date.parse(kept.created_at) < ANALYSIS_TTL_MS) analysis = JSON.parse(kept.text) as string[];
+      // The matchday's first kickoff, from the clubs' next games.
+      const firstKickoff = (snapshot?.lineups ?? []).flatMap((l) => (l.kickoff ? [l.kickoff] : [])).sort()[0];
+      if (kept && keepsOutlook(kept.created_at, firstKickoff, Date.now())) analysis = JSON.parse(kept.text) as string[];
       else {
         analysis = "pending";
         const prompt = analysisPrompt({ day, managers: view.managers, rivals, far: close.far, mine });

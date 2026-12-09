@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { analysisPrompt, analysisText } from "./leagueAnalysis.ts";
+import { analysisPrompt, analysisText, keepsOutlook } from "./leagueAnalysis.ts";
 import type { LeagueManager } from "./leagueMoneyLoad.ts";
 
 const m = (id: string, over: Partial<LeagueManager> = {}) =>
@@ -26,6 +26,22 @@ describe("analysisPrompt", () => {
       ausserReichweite: "Kev auf Platz 1 ist 1.677 Punkte weg.",
       andereBieter: [{ name: "Paule", kontoMio: 1, kannBietenMio: 105 }],
     });
+  });
+});
+
+describe("keepsOutlook", () => {
+  const kickoff = "2026-12-11T19:30:00Z"; // the final outlook from Thursday 13:30 on
+  const at = (iso: string) => Date.parse(iso);
+
+  it("keeps the week's first outlook until the matchday is near, then writes the final one, once", () => {
+    expect(keepsOutlook("2026-12-08T09:00:00Z", kickoff, at("2026-12-09T20:00:00Z"))).toBe(true);
+    expect(keepsOutlook("2026-12-08T09:00:00Z", kickoff, at("2026-12-10T14:00:00Z"))).toBe(false);
+    expect(keepsOutlook("2026-12-10T14:00:00Z", kickoff, at("2026-12-11T18:00:00Z"))).toBe(true);
+    expect(keepsOutlook("2026-12-10T14:00:00Z", kickoff, at("2026-12-13T12:00:00Z"))).toBe(true);
+  });
+
+  it("keeps what there is when no kickoff is known", () => {
+    expect(keepsOutlook("2026-12-08T09:00:00Z", undefined, at("2026-12-20T09:00:00Z"))).toBe(true);
   });
 });
 

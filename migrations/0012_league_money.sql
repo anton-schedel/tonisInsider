@@ -7,7 +7,7 @@ CREATE TABLE league_money (
   updated_at TEXT NOT NULL
 );
 -- The written outlook before a matchday (src/lib/leagueAnalysis.ts): one per league, manager and matchday, written
--- by a model from the page's own numbers and kept until it is half a day old. text: its paragraphs as JSON.
+-- by a model from the page's own numbers; written once more when the matchday is near, then kept. text: its paragraphs as JSON.
 CREATE TABLE league_analysis (
   league TEXT NOT NULL,
   manager TEXT NOT NULL,
