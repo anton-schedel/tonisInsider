@@ -1,0 +1,70 @@
+// The managers you are really playing against, by points and not by place (a leader far ahead is no rival, two
+// close behind are), and what their teams are missing before the next matchday: which of a rival's best players
+// are injured, suspended, doubtful, or not in the eleven LigaInsider expects.
+import type { KbSquadPlayer } from "./kickbase.ts";
+import type { MyPlayer } from "./match.ts";
+
+export type RivalPlayer = { name: string; reason: string };
+export type Rival = {
+  id: string; name: string; picture?: string; place?: number;
+  /** His season points minus yours. */
+  gap: number;
+  /** Of his best players: who is out (injured, suspended), and who is in doubt (knocked, or not expected to start). */
+  out: RivalPlayer[]; doubtful: RivalPlayer[];
+  /** How many of his players were looked at. */
+  looked: number;
+};
+
+type Ranked = { id: string; name: string; place?: number; seasonPoints?: number; active: boolean; me: boolean };
+
+/** Within this share of one of your average matchdays a manager is in reach: one good weekend turns it. */
+export const REACH = 0.75;
+export const MAX_RIVALS = 4;
+
+/**
+ * Who is in reach of you in the table, the closest first picked (at most four), listed from the top. Nobody in
+ * reach: the nearest on each side. far: what to say about the one right above you when he isn't among them.
+ */
+export function contenders<T extends Ranked>(managers: T[], playedDays: number): { rivals: T[]; far?: string } {
+  const table = managers.filter((m) => m.active && m.seasonPoints !== undefined).sort((a, b) => b.seasonPoints! - a.seasonPoints!);
+  const i = table.findIndex((m) => m.me);
+  if (i < 0) return { rivals: [] };
+  const me = table[i];
+  const gap = (m: T) => Math.abs(m.seasonPoints! - me.seasonPoints!);
+  const reach = playedDays > 0 ? (me.seasonPoints! / playedDays) * REACH : 0;
+  const others = table.filter((m) => m !== me).sort((a, b) => gap(a) - gap(b));
+  let rivals = others.filter((m) => gap(m) <= reach).slice(0, MAX_RIVALS);
+  if (!rivals.length) rivals = [table[i - 1], table[i + 1]].filter((m): m is T => !!m);
+  rivals.sort((a, b) => b.seasonPoints! - a.seasonPoints!);
+  const above = table[i - 1];
+  const far = above && !rivals.includes(above)
+    ? `${above.name}${above.place ? ` auf Platz ${above.place}` : ""} ist ${gap(above).toLocaleString("de-DE")} Punkte weg.`
+    : undefined;
+  return { rivals, ...(far ? { far } : {}) };
+}
+
+/** A rival's players that count: his eleven as it stands, else his eleven best by points per game. */
+export const KEY_PLAYERS = 11;
+
+const FITNESS: Record<number, string> = { 1: "verletzt", 4: "im Aufbautraining", 8: "gesperrt", 16: "gesperrt", 32: "gesperrt" };
+
+/**
+ * What a rival's team is missing. squad: his players matched to LigaInsider's expected elevens (lib/match.ts),
+ * in the same order as `players`; lineup: the Kickbase ids of his eleven, where known.
+ */
+export function rivalGaps(players: KbSquadPlayer[], squad: MyPlayer[], lineup: string[] | undefined): Pick<Rival, "out" | "doubtful" | "looked"> {
+  const rows = players.map((p, i) => ({ p, li: squad[i] }));
+  const fielded = lineup?.length ? rows.filter((r) => lineup.includes(r.p.id)) : [];
+  const key = (fielded.length >= 7 ? fielded : [...rows].sort((a, b) => b.p.average - a.p.average).slice(0, KEY_PLAYERS))
+    .sort((a, b) => b.p.average - a.p.average);
+  const out: RivalPlayer[] = [], doubtful: RivalPlayer[] = [];
+  for (const { p, li } of key) {
+    const gone = FITNESS[p.fitness] ?? (p.fitness > 2 ? "fällt aus" : undefined);
+    if (gone) out.push({ name: p.name, reason: gone });
+    else if (p.fitness === 2 || li?.status === "doubtful") doubtful.push({ name: p.name, reason: li?.statusLabel?.trim() || (p.fitness === 2 ? "angeschlagen" : "fraglich") });
+    // Not predicted to start is a doubt, not an absence (he may be rotated, or spelled differently there).
+    else if (li?.status === "bench") doubtful.push({ name: p.name, reason: "nicht in der erwarteten Startelf" });
+    else if (li?.status === "alternative") doubtful.push({ name: p.name, reason: "nur Alternative" });
+  }
+  return { out, doubtful, looked: key.length };
+}

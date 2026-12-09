@@ -1,0 +1,49 @@
+import { describe, expect, it } from "vitest";
+import type { KbSquadPlayer } from "./kickbase.ts";
+import type { MyPlayer, StartStatus } from "./match.ts";
+import { contenders, rivalGaps } from "./leagueRivals.ts";
+
+const row = (id: string, seasonPoints: number | undefined, over: { me?: boolean; active?: boolean; place?: number } = {}) => ({ id, name: id.toUpperCase(), seasonPoints, me: false, active: true, ...over });
+const ids = (r: { rivals: { id: string }[] }) => r.rivals.map((m) => m.id);
+
+describe("contenders", () => {
+  // 10 matchdays, 10,000 points: 750 points are in reach.
+  it("takes who is close in points, not who is next in the table", () => {
+    const r = contenders([row("lead", 12_000, { place: 1 }), row("me", 10_000, { me: true }), row("c", 9600), row("d", 9300), row("e", 8000)], 10);
+    expect(ids(r)).toEqual(["c", "d"]);
+    expect(r.far).toBe("LEAD auf Platz 1 ist 2.000 Punkte weg.");
+  });
+
+  it("takes at most the four closest, listed from the top, and skips idle accounts", () => {
+    const r = contenders([row("a", 10_700), row("b", 10_500), row("me", 10_000, { me: true }), row("c", 9900), row("d", 9800), row("e", 9700), row("idle", 9990, { active: false })], 10);
+    expect(ids(r)).toEqual(["b", "c", "d", "e"]);
+    expect(r.far).toBeUndefined();
+  });
+
+  it("falls back to the nearest on each side when nobody is in reach, and to nobody without you", () => {
+    expect(ids(contenders([row("a", 20_000), row("me", 10_000, { me: true }), row("b", 5000), row("c", 4000)], 10))).toEqual(["a", "b"]);
+    expect(contenders([row("a", 40), row("b", 30)], 10)).toEqual({ rivals: [] });
+  });
+});
+
+describe("rivalGaps", () => {
+  const player = (name: string, average: number, fitness = 0): KbSquadPlayer => ({ id: name, name, teamId: "1", position: 3, average, fitness });
+  const li = (status: StartStatus, statusLabel?: string) => ({ status, statusLabel }) as MyPlayer;
+
+  it("names who of his eleven is out or in doubt, the best first", () => {
+    const players = [player("Fit", 150), player("Kane", 200, 1), player("Bank", 120), player("Frage", 90), player("Knock", 80, 2), player("Reserve", 300, 1), player("A", 10), player("B", 10)];
+    const squad = [li("start"), li("start"), li("bench"), li("doubtful", "Muskelprobleme"), li("start"), li("bench"), li("start"), li("start")];
+    // Reserve isn't in his eleven: not looked at, whatever his points.
+    expect(rivalGaps(players, squad, ["Fit", "Kane", "Bank", "Frage", "Knock", "A", "B"])).toEqual({
+      out: [{ name: "Kane", reason: "verletzt" }],
+      doubtful: [{ name: "Bank", reason: "nicht in der erwarteten Startelf" }, { name: "Frage", reason: "Muskelprobleme" }, { name: "Knock", reason: "angeschlagen" }],
+      looked: 7,
+    });
+  });
+
+  it("looks at his best players by points per game without an eleven", () => {
+    const players = Array.from({ length: 13 }, (_, i) => player(`p${i}`, 100 - i, i === 12 ? 1 : i === 0 ? 8 : 0));
+    const gaps = rivalGaps(players, players.map(() => li("unknown")), undefined);
+    expect(gaps).toEqual({ out: [{ name: "p0", reason: "gesperrt" }], doubtful: [], looked: 11 });
+  });
+});

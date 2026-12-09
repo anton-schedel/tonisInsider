@@ -238,3 +238,80 @@ export async function matchDetails(fetchFn: Fetch, token: string, matchId: strin
   );
   return { starters, subs: subs.sort((a, b) => a.minute - b.minute) };
 }
+
+// ---------- A league's managers (lib/leagueMoney.ts) ----------
+
+/**
+ * The league's managers with their team values, and the matchday Kickbase is on. points and place: the season's
+ * table; lineup: the players of his eleven as it stands (Kickbase ids).
+ */
+export type KbRanking = { name: string; day: number; managers: { id: string; name: string; teamValue: number; picture?: string; points?: number; place?: number; lineup?: string[] }[] };
+
+export async function ranking(fetchFn: Fetch, token: string, leagueId: string): Promise<KbRanking> {
+  const r = await call<{ ti?: string; day?: number; us?: { i: string; n: string; tv?: number; uim?: string; sp?: number; spl?: number; lp?: (string | number)[] }[] }>(
+    fetchFn, `/v4/leagues/${encodeURIComponent(leagueId)}/ranking`, { token },
+  );
+  return { name: r.ti ?? "", day: r.day ?? 0, managers: (r.us ?? []).map((u) => ({
+    id: String(u.i), name: u.n.trim(), teamValue: u.tv ?? 0,
+    ...(u.uim ? { picture: `https://kickbase.b-cdn.net/${u.uim}` } : {}),
+    ...(typeof u.sp === "number" ? { points: u.sp } : {}),
+    ...(typeof u.spl === "number" ? { place: u.spl } : {}),
+    ...(u.lp?.length ? { lineup: u.lp.map(String) } : {}),
+  })) };
+}
+
+/** What everyone started with, and since when the logged-in manager is in the league. */
+export async function leagueStart(fetchFn: Fetch, token: string, leagueId: string): Promise<{ startBudget: number; joined: string }> {
+  const r = await call<{ b?: number; dt?: string }>(fetchFn, `/v4/leagues/${encodeURIComponent(leagueId)}/overview?includeManagersAndBattles=true`, { token });
+  if (typeof r.b !== "number" || !r.dt) throw new KickbaseUnavailableError("overview without budget");
+  return { startBudget: r.b, joined: r.dt };
+}
+
+/** The logged-in manager's own balance. */
+export async function myBalance(fetchFn: Fetch, token: string, leagueId: string): Promise<number | undefined> {
+  const r = await call<{ b?: number }>(fetchFn, `/v4/leagues/${encodeURIComponent(leagueId)}/me`, { token });
+  return typeof r.b === "number" ? r.b : undefined;
+}
+
+export const TRANSFER_PAGE = 25;
+/** One buy (tty 1) or sale of a manager; other: the manager on the other side (none: Kickbase itself). */
+export type KbTransfer = { player: string; name?: string; buy: boolean; price: number; at: string; other?: string };
+
+/** A manager's transfers, newest first, 25 from `start` on. */
+export async function managerTransfers(fetchFn: Fetch, token: string, leagueId: string, managerId: string, start: number): Promise<KbTransfer[]> {
+  const r = await call<{ it?: { pi: string; pn?: string; tty: number; trp: number; dt: string; othnm?: string }[] }>(
+    fetchFn, `/v4/leagues/${encodeURIComponent(leagueId)}/managers/${encodeURIComponent(managerId)}/transfer?start=${start}`, { token },
+  );
+  return (r.it ?? []).map((t) => ({ player: String(t.pi), ...(t.pn ? { name: t.pn } : {}), buy: t.tty === 1, price: t.trp, at: t.dt, ...(t.othnm ? { other: t.othnm } : {}) }));
+}
+
+/** Kickbase's mark for a goal among a lineup player's events (k). */
+const GOAL = 1;
+
+/**
+ * A manager's eleven on a matchday with each player's points and goals. over: every one of them has played his
+ * match (false for an empty eleven).
+ */
+export async function managerLineup(fetchFn: Fetch, token: string, leagueId: string, managerId: string, day: number): Promise<{ players: { id: string; points: number; goals: number }[]; over: boolean }> {
+  const r = await call<{ lp?: { i: string; p?: number; k?: number[]; mst?: number }[] }>(
+    fetchFn, `/v4/leagues/${encodeURIComponent(leagueId)}/users/${encodeURIComponent(managerId)}/teamcenter?dayNumber=${day}`, { token },
+  );
+  const lp = r.lp ?? [];
+  return {
+    players: lp.map((p) => ({ id: String(p.i), points: p.p ?? 0, goals: (p.k ?? []).filter((k) => k === GOAL).length })),
+    over: lp.length > 0 && lp.every((p) => p.mst === 2),
+  };
+}
+
+/**
+ * Another manager's squad. average: his points per game this season; fitness: Kickbase's own status of him
+ * (0 fit, 1 injured, 2 knocked, 4 rebuilding, 8 and above suspended or away).
+ */
+export type KbSquadPlayer = KbPlayer & { average: number; fitness: number };
+
+export async function managerSquad(fetchFn: Fetch, token: string, leagueId: string, managerId: string): Promise<KbSquadPlayer[]> {
+  const r = await call<{ it?: { pi: string; pn: string; tid: string; pos: number; pim?: string; ap?: number; st?: number }[] }>(
+    fetchFn, `/v4/leagues/${encodeURIComponent(leagueId)}/managers/${encodeURIComponent(managerId)}/squad`, { token },
+  );
+  return (r.it ?? []).map((p) => ({ ...toPlayer({ i: p.pi, n: p.pn, tid: p.tid, pos: p.pos, pim: p.pim }), average: p.ap ?? 0, fitness: p.st ?? 0 }));
+}

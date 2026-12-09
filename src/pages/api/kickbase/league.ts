@@ -1,0 +1,108 @@
+import type { APIRoute } from "astro";
+import { env } from "cloudflare:workers";
+import { clubTable, KickbaseAuthError, KickbaseTokenError, leagues, leagueStart, login, managerLineup, managerSquad, managerTransfers, myBalance, ranking, type KbSquadPlayer } from "../../../lib/kickbase.ts";
+import { contenders, rivalGaps, type Rival } from "../../../lib/leagueRivals.ts";
+import { mapClubs, matchSquad } from "../../../lib/match.ts";
+import { loadSnapshot } from "../../../lib/snapshotServer.ts";
+import { askModel, modelFromEnv } from "../../../lib/coachBots.ts";
+import { ANALYSIS_TTL_MS, analysisPrompt, analysisText } from "../../../lib/leagueAnalysis.ts";
+import { advance, leagueView, STATE_VERSION, type LeagueState } from "../../../lib/leagueMoneyLoad.ts";
+import { loadKbHistory } from "../../../lib/kbHistoryServer.ts";
+import { KB_USER_ID_COOKIE, LEAGUE_COOKIE, relogin, TOKEN_COOKIE } from "../../../lib/session.ts";
+import { json, later } from "../../../lib/http.ts";
+
+export const prerender = false;
+
+/**
+ * Calls to Kickbase per request for reading a league on. A Worker request may make 50 calls in all, and the last
+ * step adds one per manager (his squad) and a few more.
+ */
+const BUDGET = 30;
+
+/**
+ * GET /api/kickbase/league/[?league=<id>]: what every manager of the logged-in manager's league has in the bank
+ * (lib/leagueMoney.ts); without an id the league Mein Team last showed, else his first. A league is read over
+ * several requests: {done: false, progress} means "ask again".
+ * Kickbase itself decides who may see a league: every request asks it for the ranking with the caller's token.
+ */
+export const GET: APIRoute = async ({ url, cookies, locals }) => {
+  const wanted = url.searchParams.get("league") ?? cookies.get(LEAGUE_COOKIE)?.value;
+  if (wanted && !/^\d{1,12}$/.test(wanted)) return json({ error: "league fehlt" }, 400);
+  const db = env.COMMENTS;
+  if (!db) return json({ error: "Nicht verfügbar." }, 503);
+  const doLogin = (email: string, password: string) => login(fetch, email, password);
+  const read = async (token: string) => {
+    const league = wanted ?? (await leagues(fetch, token))[0]?.id;
+    if (!league) return { done: true, name: "", day: 0, managers: [], notes: [], rivals: [] };
+    const row = await db.prepare("SELECT data FROM league_money WHERE league = ?").bind(league).first<{ data: string }>();
+    const stored = row ? (JSON.parse(row.data) as LeagueState) : undefined;
+    // A league kept in an older form is read afresh.
+    const step = await advance(stored?.version === STATE_VERSION ? stored : undefined, {
+      ranking: () => ranking(fetch, token, league),
+      start: () => leagueStart(fetch, token, league),
+      transfers: (manager, start) => managerTransfers(fetch, token, league, manager, start),
+      lineup: (manager, day) => managerLineup(fetch, token, league, manager, day),
+    }, BUDGET);
+    if (step.changed) {
+      await db.prepare("INSERT INTO league_money (league, data, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT(league) DO UPDATE SET data = ?2, updated_at = ?3")
+        .bind(league, JSON.stringify(step.state), new Date().toISOString()).run();
+    }
+    if (!step.done) return { done: false, progress: step.progress };
+    // Everyone's squad as it is now: what the transfers are checked against, and the neighbours' players.
+    const squads: Record<string, KbSquadPlayer[]> = {};
+    const [cash, history, snapshot, table] = await Promise.all([
+      myBalance(fetch, token, league).catch(() => undefined), loadKbHistory(url).catch(() => undefined),
+      loadSnapshot(url).catch(() => undefined), clubTable(fetch, token).catch(() => []),
+      ...step.ranking.managers.map((m) => managerSquad(fetch, token, league, m.id).then((s) => void (squads[m.id] = s)).catch(() => undefined)),
+    ]);
+    const view = leagueView(step, { id: cookies.get(KB_USER_ID_COOKIE)?.value ?? "", cash }, history?.players, Date.now(),
+      Object.fromEntries(Object.entries(squads).map(([id, s]) => [id, s.map((p) => p.id)])));
+    const me = view.managers.find((m) => m.me);
+    const clubs = mapClubs(table, snapshot?.lineups ?? []);
+    const close = contenders(view.managers, view.day);
+    const rivals: Rival[] = close.rivals.flatMap((m) => {
+      const squad = squads[m.id];
+      if (!squad || !me) return [];
+      const lineup = step.ranking.managers.find((r) => r.id === m.id)?.lineup;
+      return [{ id: m.id, name: m.name, picture: m.picture, place: m.place, gap: (m.seasonPoints ?? 0) - (me.seasonPoints ?? 0), ...rivalGaps(squad, matchSquad(squad, clubs), lineup) }];
+    });
+    // The written outlook (lib/leagueAnalysis.ts): the kept one while it is fresh; else it is written after this
+    // answer is out (analysis: "pending" — the page asks again), where a model is set up.
+    let analysis: string[] | "pending" | undefined;
+    const model = modelFromEnv(env);
+    if (me && model) {
+      const day = view.day + 1;
+      const kept = await db.prepare("SELECT text, created_at FROM league_analysis WHERE league = ? AND manager = ? AND day = ?")
+        .bind(league, me.id, day).first<{ text: string; created_at: string }>();
+      if (kept && Date.now() - Date.parse(kept.created_at) < ANALYSIS_TTL_MS) analysis = JSON.parse(kept.text) as string[];
+      else {
+        analysis = "pending";
+        const mine = squads[me.id] && rivalGaps(squads[me.id], matchSquad(squads[me.id], clubs), step.ranking.managers.find((r) => r.id === me.id)?.lineup);
+        const prompt = analysisPrompt({ day, managers: view.managers, rivals, far: close.far, mine });
+        later(locals)(askModel(model, prompt, fetch, 60_000).then(async (raw) => {
+          const text = analysisText(raw);
+          if (!text.length) return;
+          await db.prepare("INSERT INTO league_analysis (league, manager, day, text, created_at) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(league, manager, day) DO UPDATE SET text = ?4, created_at = ?5")
+            .bind(league, me.id, day, JSON.stringify(text), new Date().toISOString()).run();
+        }).catch((err: Error) => console.error(`league analysis: ${err.message}`)));
+      }
+    }
+    return { done: true, ...view, rivals, ...(close.far ? { far: close.far } : {}), ...(analysis ? { analysis } : {}) };
+  };
+  try {
+    let token = cookies.get(TOKEN_COOKIE)?.value ?? (await relogin(cookies, env.CREDENTIALS_KEY, doLogin));
+    if (!token) return json({ error: "Nicht angemeldet." }, 401);
+    try {
+      return json(await read(token));
+    } catch (err) {
+      if (!(err instanceof KickbaseAuthError)) throw err;
+      token = await relogin(cookies, env.CREDENTIALS_KEY, doLogin);
+      if (!token) return json({ error: "Nicht angemeldet." }, 401);
+      return json(await read(token));
+    }
+  } catch (err) {
+    // Even a fresh token refused (403): not reachable for now, not signed out.
+    if (err instanceof KickbaseAuthError && !(err instanceof KickbaseTokenError)) return json({ error: "Nicht angemeldet." }, 401);
+    return json({ error: "Kickbase ist gerade nicht erreichbar." }, 502);
+  }
+};
