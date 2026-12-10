@@ -95,22 +95,19 @@ struct LeagueView: View {
     }
 
     @ViewBuilder private func content(_ league: League, _ managers: [League.Manager]) -> some View {
-        // Before the matchday is near there is no outlook: when it comes.
-        if let wait = league.waitLine {
-            Text(wait).font(.system(size: 14)).foregroundStyle(Color.tiMuted).padding(.bottom, 20)
-        }
         // The outlook and the three lists, one at a time; one with nothing in it has no place in the switch.
         let rivals = league.rivals ?? []
         let habits = managers.filter { !$0.me && $0.active && $0.bids != nil }
         let panels = Panel.allCases.filter { panel in
             switch panel {
-            case .outlook: league.analysis != nil
+            case .outlook: true
             case .rivals: !rivals.isEmpty
             case .bids: !habits.isEmpty
             case .money: true
             }
         }
-        let shown = list.flatMap { panels.contains($0) ? $0 : nil } ?? panels[0]
+        // Nothing picked yet: the outlook where there is one, else the first list.
+        let shown = list.flatMap { panels.contains($0) ? $0 : nil } ?? (league.analysis != nil ? .outlook : panels[1])
         if panels.count > 1 {
             Picker("Ansicht", selection: Binding(get: { shown }, set: { list = $0 })) {
                 ForEach(panels) { Text($0.rawValue).tag($0) }
@@ -126,7 +123,17 @@ struct LeagueView: View {
                     ForEach(paragraphs, id: \.self) { Text($0).font(.system(size: 16)).lineSpacing(2) }
                     Text(league.writtenLine).font(.system(size: 13)).foregroundStyle(Color.tiMuted).padding(.top, 4)
                 }
-            default:
+            case nil:
+                // Before the matchday is near there is none: when it comes.
+                let wait = league.wait()
+                VStack(spacing: 6) {
+                    Text(wait.title).font(.system(size: 19, weight: .semibold)).tracking(-0.3)
+                    Text(wait.text).font(.system(size: 15)).foregroundStyle(Color.tiMuted).multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 24)
+                .padding(.top, 48)
+            case .pending:
                 VStack(alignment: .leading, spacing: 9) {
                     ForEach([1.0, 0.92, 0.8, 0.66], id: \.self) { width in
                         RoundedRectangle(cornerRadius: 4).fill(Color.tiSurface).frame(height: 14)

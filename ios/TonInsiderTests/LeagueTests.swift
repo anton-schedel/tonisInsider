@@ -36,9 +36,13 @@ extension NetworkTests {
             let at = try Date("2026-12-10T13:41:00Z", strategy: .iso8601)
             var league = League(done: true, day: 13, analysis: .text(["Absatz."]), analysisAt: at)
             #expect(league.writtenLine == "Vor Spieltag 14, geschrieben am Do., 10.12., 14:41 Uhr. Die Listen nebenan sind immer aktuell.")
-            #expect(league.waitLine == nil)
             league = League(done: true, day: 13, analysisFrom: at)
-            #expect(league.waitLine == "Der Ausblick auf Spieltag 14 kommt am Do., 10.12., 14:41 Uhr, wenn die erwarteten Aufstellungen stehen.")
+            let monday = try Date("2026-12-07T22:30:00Z", strategy: .iso8601)
+            #expect(league.wait(now: monday).title == "Ausblick in 3 Tagen")
+            #expect(league.wait(now: monday).text == "Er wird am Do., 10.12., 14:41 Uhr für Spieltag 14 geschrieben, wenn die erwarteten Aufstellungen stehen.")
+            #expect(league.wait(now: at.addingTimeInterval(-20 * 3600)).title == "Ausblick morgen")
+            #expect(league.wait(now: at.addingTimeInterval(-3600)).title == "Ausblick heute")
+            #expect(League(done: true).wait().title == "Noch kein Ausblick")
         }
 
         @Test func saysWhenARivalsElevenIsWhole() {

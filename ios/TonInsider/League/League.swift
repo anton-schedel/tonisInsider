@@ -114,10 +114,15 @@ extension League {
         return "Vor Spieltag \((day ?? 0) + 1)\(written). Die Listen nebenan sind immer aktuell."
     }
 
-    /// In the outlook's place while there is none: when it comes.
-    var waitLine: String? {
-        guard analysis == nil, let from = analysisFrom else { return nil }
-        return "Der Ausblick auf Spieltag \((day ?? 0) + 1) kommt am \(Self.moment(from)), wenn die erwarteten Aufstellungen stehen."
+    /// In the outlook's place while there is none: "Ausblick in 2 Tagen" (days by the calendar, in Germany), and when exactly.
+    func wait(now: Date = .now) -> (title: String, text: String) {
+        guard let from = analysisFrom else {
+            return ("Noch kein Ausblick", "Er wird am Tag vor dem nächsten Spieltag geschrieben, wenn die erwarteten Aufstellungen stehen.")
+        }
+        let calendar = Berlin.calendar
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: from)).day ?? 0
+        let when = days <= 0 ? "heute" : days == 1 ? "morgen" : "in \(days) Tagen"
+        return ("Ausblick \(when)", "Er wird am \(Self.moment(from)) für Spieltag \((day ?? 0) + 1) geschrieben, wenn die erwarteten Aufstellungen stehen.")
     }
 
     /// The most any active manager can still bid: the full width of the bars under the balances.

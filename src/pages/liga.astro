@@ -7,11 +7,9 @@ import SectionHead from "../components/SectionHead.astro";
   {/* Filled from /api/kickbase/league/ (script below): a league is read over several requests the first time. */}
   <section data-league-money>
     <p data-league-progress class="pb-2 text-[15px] text-muted" hidden></p>
-    {/* Before the matchday is near there is no outlook: when it comes. */}
-    <p data-league-analysis-wait hidden class="mb-5 text-[14px] leading-snug text-pretty text-muted"></p>
     {/* The outlook and the three lists, one at a time. */}
     <div data-league-tabs hidden role="tablist" aria-label="Ansicht" class="seg mb-5">
-      <button type="button" role="tab" data-league-tab="outlook" hidden>Ausblick</button>
+      <button type="button" role="tab" data-league-tab="outlook">Ausblick</button>
       <button type="button" role="tab" data-league-tab="rivals">Rivalen</button>
       <button type="button" role="tab" data-league-tab="bids">Gebote</button>
       <button type="button" role="tab" data-league-tab="money">Konten</button>
@@ -20,6 +18,11 @@ import SectionHead from "../components/SectionHead.astro";
     <section data-league-panel="outlook" role="tabpanel" hidden>
       <div data-league-analysis-text class="space-y-3 text-[16px] leading-[1.45] text-pretty"></div>
       <p data-league-analysis-at hidden class="mt-4 text-[13px] leading-[1.45] text-pretty text-muted"></p>
+      {/* Before the matchday is near there is none: when it comes. */}
+      <div data-league-analysis-wait hidden class="flex flex-col items-center px-4 pt-12 pb-4 text-center">
+        <h2 data-league-analysis-wait-title class="text-[19px] font-semibold tracking-[-0.015em]"></h2>
+        <p data-league-analysis-wait-text class="mt-1.5 max-w-[300px] text-[15px] leading-[1.45] text-balance text-muted"></p>
+      </div>
     </section>
     {/* Who is in reach of you in the table and what their elevens are missing (lib/leagueRivals.ts). */}
     <section data-league-panel="rivals" role="tabpanel" hidden>
@@ -71,7 +74,7 @@ import SectionHead from "../components/SectionHead.astro";
 
 <script>
   import { h } from "../lib/commentUi.ts";
-  import { initials, kickoff } from "../lib/format.ts";
+  import { dayKey, initials, kickoff } from "../lib/format.ts";
   import { mio } from "../lib/leagueMoney.ts";
   import type { LeagueManager, LeagueView } from "../lib/leagueMoneyLoad.ts";
   import { matchupLine, type Matchups, type Rival, type RivalPlayer } from "../lib/leagueRivals.ts";
@@ -87,6 +90,12 @@ import SectionHead from "../components/SectionHead.astro";
 
   /** "Do., 10.12., 14:41 Uhr" */
   const moment = (iso: string) => kickoff(iso).replace(" ·", ",");
+  /** How many days (by the calendar, in Germany) until then: "heute", "morgen", "in 3 Tagen". */
+  function inDays(iso: string, now = new Date()): string {
+    const day = (d: string) => { const [dd, mm, yy] = dayKey(d).split("."); return Date.UTC(+yy, +mm - 1, +dd); };
+    const days = Math.round((day(iso) - day(now.toISOString())) / 86_400_000);
+    return days <= 0 ? "heute" : days === 1 ? "morgen" : `in ${days} Tagen`;
+  }
   const signed = (n: number) => (n > 0 ? `+${mio(n)}` : mio(n));
 
   /** A manager's Kickbase picture, his initials under it (and instead of it when there is none). */
@@ -189,10 +198,15 @@ import SectionHead from "../components/SectionHead.astro";
     const text = root.querySelector<HTMLElement>("[data-league-analysis-text]")!;
     const at = root.querySelector<HTMLElement>("[data-league-analysis-at]")!;
     const wait = root.querySelector<HTMLElement>("[data-league-analysis-wait]")!;
-    root.querySelector<HTMLElement>('[data-league-tab="outlook"]')!.hidden = !analysis;
-    wait.hidden = !!analysis || !data.analysisFrom;
+    wait.hidden = !!analysis;
+    text.hidden = !analysis;
     if (!analysis) {
-      if (data.analysisFrom) wait.textContent = `Der Ausblick auf Spieltag ${data.day + 1} kommt am ${moment(data.analysisFrom)}, wenn die erwarteten Aufstellungen stehen.`;
+      at.hidden = true;
+      const from = data.analysisFrom;
+      wait.querySelector("[data-league-analysis-wait-title]")!.textContent = from ? `Ausblick ${inDays(from)}` : "Noch kein Ausblick";
+      wait.querySelector("[data-league-analysis-wait-text]")!.textContent = from
+        ? `Er wird am ${moment(from)} für Spieltag ${data.day + 1} geschrieben, wenn die erwarteten Aufstellungen stehen.`
+        : "Er wird am Tag vor dem nächsten Spieltag geschrieben, wenn die erwarteten Aufstellungen stehen.";
     } else if (analysis === "pending") {
       at.hidden = true;
       if (!text.querySelector("[data-pending]")) {
@@ -207,10 +221,10 @@ import SectionHead from "../components/SectionHead.astro";
       at.hidden = false;
       at.textContent = `Vor Spieltag ${data.day + 1}${data.analysisAt ? `, geschrieben am ${moment(data.analysisAt)}` : ""}. Die Listen nebenan sind immer aktuell.`;
     }
-    // The switch follows: the outlook's place comes and goes with it.
+    // Nothing picked yet: the outlook where there is one, else the first list.
     let wanted: string | null = null;
     try { wanted = sessionStorage.getItem(TAB_KEY); } catch {}
-    pick(root, wanted);
+    pick(root, wanted ?? (analysis ? "outlook" : "rivals"));
   }
 
   /** Shows one of the lists; `wanted` falls back to the first that has something. */
@@ -241,7 +255,7 @@ import SectionHead from "../components/SectionHead.astro";
     /** A state's message alone, or (none) the lists' grey rows until they are there. */
     const show = (state?: string) => {
       for (const el of root.querySelectorAll<HTMLElement>("[data-league-state]")) el.hidden = el.dataset.leagueState !== state;
-      for (const el of root.querySelectorAll<HTMLElement>("[data-league-panel], [data-league-analysis-wait]")) el.hidden = true;
+      for (const el of root.querySelectorAll<HTMLElement>("[data-league-panel]")) el.hidden = true;
       tabs.hidden = true;
       loading.hidden = !!state;
       progress.hidden = true;
