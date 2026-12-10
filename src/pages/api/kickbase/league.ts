@@ -8,7 +8,7 @@ import { chancesFor } from "../../../lib/odds.ts";
 import { loadSnapshot } from "../../../lib/snapshotServer.ts";
 import { askClaude } from "../../../lib/claude.ts";
 import { askModel, modelFromEnv } from "../../../lib/coachBots.ts";
-import { analysisPrompt, analysisText, keepsOutlook } from "../../../lib/leagueAnalysis.ts";
+import { analysisPrompt, analysisText, outlookStep } from "../../../lib/leagueAnalysis.ts";
 import { advance, leagueView, STATE_VERSION, type LeagueState } from "../../../lib/leagueMoneyLoad.ts";
 import { loadKbHistory } from "../../../lib/kbHistoryServer.ts";
 import { KB_USER_ID_COOKIE, LEAGUE_COOKIE, relogin, TOKEN_COOKIE } from "../../../lib/session.ts";
@@ -84,9 +84,11 @@ export const GET: APIRoute = async ({ url, cookies, locals }) => {
       const vs = versus(gaps.matchups, mine?.matchups);
       return [{ id: m.id, name: m.name, picture: m.picture, place: m.place, gap: (m.seasonPoints ?? 0) - (me.seasonPoints ?? 0), ...gaps, ...(vs ? { versus: vs } : {}) }];
     });
-    // The written outlook (lib/leagueAnalysis.ts): the kept one of this matchday; else it is written after this
+    // The written outlook (lib/leagueAnalysis.ts): the kept one of this matchday; when it is due and missing, it is written after this
     // answer is out (analysis: "pending" — the page asks again), where a model is set up.
     let analysis: string[] | "pending" | undefined;
+    /** When the shown outlook was written; when the next one comes, while there is none. */
+    let analysisAt: string | undefined, analysisFrom: string | undefined;
     // Claude where the Worker has Anthropic's key, else the model the bot comments use.
     const claudeKey = env.ANTHROPIC_API_KEY;
     const model = modelFromEnv(env);
@@ -94,10 +96,13 @@ export const GET: APIRoute = async ({ url, cookies, locals }) => {
       const day = view.day + 1;
       const kept = await db.prepare("SELECT text, created_at FROM league_analysis WHERE league = ? AND manager = ? AND day = ?")
         .bind(league, me.id, day).first<{ text: string; created_at: string }>();
-      // The matchday's first kickoff, from the clubs' next games.
-      const firstKickoff = (snapshot?.lineups ?? []).flatMap((l) => (l.kickoff ? [l.kickoff] : [])).sort()[0];
-      if (kept && keepsOutlook(kept.created_at, firstKickoff, Date.now())) analysis = JSON.parse(kept.text) as string[];
-      else {
+      // Written only when the matchday is near (lib/leagueAnalysis.ts outlookStep), from the clubs' next games.
+      const next = outlookStep(kept?.created_at, (snapshot?.lineups ?? []).flatMap((l) => (l.kickoff ? [l.kickoff] : [])), Date.now());
+      if (next.step === "wait") analysisFrom = next.from;
+      else if (next.step === "show") {
+        analysis = JSON.parse(kept!.text) as string[];
+        analysisAt = kept!.created_at;
+      } else {
         analysis = "pending";
         const prompt = analysisPrompt({ day, managers: view.managers, rivals, far: close.far, mine });
         const written = claudeKey
@@ -111,7 +116,7 @@ export const GET: APIRoute = async ({ url, cookies, locals }) => {
         }).catch((err: Error) => console.error(`league analysis: ${err.message}`)));
       }
     }
-    return { done: true, ...view, rivals, ...(mine?.matchups ? { matchups: mine.matchups } : {}), ...(close.far ? { far: close.far } : {}), ...(analysis ? { analysis } : {}) };
+    return { done: true, ...view, rivals, ...(mine?.matchups ? { matchups: mine.matchups } : {}), ...(close.far ? { far: close.far } : {}), ...(analysis ? { analysis } : {}), ...(analysisAt ? { analysisAt } : {}), ...(analysisFrom ? { analysisFrom } : {}) };
   };
   try {
     let token = cookies.get(TOKEN_COOKIE)?.value ?? (await relogin(cookies, env.CREDENTIALS_KEY, doLogin));

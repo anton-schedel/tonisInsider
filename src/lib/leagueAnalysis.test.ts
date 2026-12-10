@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { analysisPrompt, analysisText, keepsOutlook } from "./leagueAnalysis.ts";
+import { analysisPrompt, analysisText, outlookStep } from "./leagueAnalysis.ts";
 import type { LeagueManager } from "./leagueMoneyLoad.ts";
 
 const m = (id: string, over: Partial<LeagueManager> = {}) =>
@@ -29,19 +29,27 @@ describe("analysisPrompt", () => {
   });
 });
 
-describe("keepsOutlook", () => {
-  const kickoff = "2026-12-11T19:30:00Z"; // the final outlook from Thursday 13:30 on
+describe("outlookStep", () => {
+  // Friday 20:30 to Sunday 17:30 (CET): the outlook from Thursday 14:30 on.
+  const kickoffs = ["2026-12-13T16:30:00Z", "2026-12-11T19:30:00Z", "2026-12-12T14:30:00Z"];
   const at = (iso: string) => Date.parse(iso);
 
-  it("keeps the week's first outlook until the matchday is near, then writes the final one, once", () => {
-    expect(keepsOutlook("2026-12-08T09:00:00Z", kickoff, at("2026-12-09T20:00:00Z"))).toBe(true);
-    expect(keepsOutlook("2026-12-08T09:00:00Z", kickoff, at("2026-12-10T14:00:00Z"))).toBe(false);
-    expect(keepsOutlook("2026-12-10T14:00:00Z", kickoff, at("2026-12-11T18:00:00Z"))).toBe(true);
-    expect(keepsOutlook("2026-12-10T14:00:00Z", kickoff, at("2026-12-13T12:00:00Z"))).toBe(true);
+  it("has none early in the week, even where one was written then, and says from when", () => {
+    expect(outlookStep(undefined, kickoffs, at("2026-12-08T09:00:00Z"))).toEqual({ step: "wait", from: "2026-12-10T13:30:00.000Z" });
+    expect(outlookStep("2026-12-08T09:00:00Z", kickoffs, at("2026-12-09T20:00:00Z"))).toEqual({ step: "wait", from: "2026-12-10T13:30:00.000Z" });
   });
 
-  it("keeps what there is when no kickoff is known", () => {
-    expect(keepsOutlook("2026-12-08T09:00:00Z", undefined, at("2026-12-20T09:00:00Z"))).toBe(true);
+  it("writes one when the matchday is near, once, and keeps it", () => {
+    expect(outlookStep(undefined, kickoffs, at("2026-12-10T14:00:00Z"))).toEqual({ step: "write" });
+    expect(outlookStep("2026-12-08T09:00:00Z", kickoffs, at("2026-12-10T14:00:00Z"))).toEqual({ step: "write" });
+    expect(outlookStep("2026-12-10T14:00:00Z", kickoffs, at("2026-12-11T18:00:00Z"))).toEqual({ step: "show" });
+    expect(outlookStep("2026-12-10T14:00:00Z", kickoffs, at("2026-12-14T12:00:00Z"))).toEqual({ step: "show" });
+  });
+
+  it("writes none once the matchday's games are over, nor without a kickoff", () => {
+    expect(outlookStep(undefined, kickoffs, at("2026-12-13T19:00:00Z"))).toEqual({ step: "write" });
+    expect(outlookStep(undefined, kickoffs, at("2026-12-14T09:00:00Z"))).toEqual({ step: "wait" });
+    expect(outlookStep("2026-12-10T14:00:00Z", [], at("2026-12-20T09:00:00Z"))).toEqual({ step: "wait" });
   });
 });
 

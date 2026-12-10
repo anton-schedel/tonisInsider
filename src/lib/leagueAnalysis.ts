@@ -5,18 +5,30 @@ import type { LeagueManager } from "./leagueMoneyLoad.ts";
 import type { Rival } from "./leagueRivals.ts";
 
 /**
- * One outlook per manager and matchday. Written at the first look after the last matchday, it would be about
- * Monday's guesses, so it is written once more from this long before the matchday's first kickoff, when the
- * expected elevens and the odds are the real ones. After that it stays.
+ * One outlook per manager and matchday, written from this long before the matchday's first kickoff: only then are
+ * the expected elevens and the odds the real ones. Earlier in the week there is none (it would be days behind by
+ * the weekend).
  */
-export const FINAL_FROM_MS = 30 * 3600_000;
+export const OUTLOOK_FROM_MS = 30 * 3600_000;
+/** After the matchday's last kickoff no new one is written for this long past it: the games are as good as over. */
+const OUTLOOK_UNTIL_MS = 3 * 3600_000;
 
-/** Whether the kept outlook stays: it is the final one, or it isn't time for the final one yet (or no kickoff is known). */
-export function keepsOutlook(writtenAt: string, firstKickoff: string | undefined, now: number): boolean {
-  const kickoff = Date.parse(firstKickoff ?? "");
-  if (Number.isNaN(kickoff)) return true;
-  const finalFrom = kickoff - FINAL_FROM_MS;
-  return now < finalFrom || Date.parse(writtenAt) >= finalFrom;
+export type OutlookStep =
+  /** The kept one is shown. */
+  | { step: "show" }
+  /** It is time and there is none (or only one from before the time): it is written now. */
+  | { step: "write" }
+  /** None for now; `from` is when the next one comes, where that is known and ahead. */
+  | { step: "wait"; from?: string };
+
+/** What happens with the outlook now, given when the kept one was written and the matchday's kickoffs. */
+export function outlookStep(writtenAt: string | undefined, kickoffs: string[], now: number): OutlookStep {
+  const times = kickoffs.map((k) => Date.parse(k)).filter((t) => !Number.isNaN(t)).sort((a, b) => a - b);
+  if (!times.length) return { step: "wait" };
+  const from = times[0] - OUTLOOK_FROM_MS;
+  if (now < from) return { step: "wait", from: new Date(from).toISOString() };
+  if (writtenAt && Date.parse(writtenAt) >= from) return { step: "show" };
+  return now <= times[times.length - 1] + OUTLOOK_UNTIL_MS ? { step: "write" } : { step: "wait" };
 }
 
 export type AnalysisInput = {

@@ -19,6 +19,9 @@ struct League: Decodable, Equatable {
     /// How your own eleven's games look by the odds.
     var matchups: Matchups?
     var analysis: Analysis?
+    /// When the shown outlook was written; while there is none, when the next one comes (if that is known).
+    var analysisAt: Date?
+    var analysisFrom: Date?
 
     /// The average chance that a player's club wins, how many play for a favourite, of how many players.
     struct Matchups: Decodable, Equatable {
@@ -97,12 +100,49 @@ extension League.Rival {
         if gap == 0 { return "gleichauf" }
         return "\(abs(gap).formatted(.number.locale(Locale(identifier: "de_DE")))) Pkt. \(gap > 0 ? "vor" : "hinter") dir"
     }
+}
 
-    /// "Fehlen: …", "Fraglich: …", or that his eleven is whole.
-    var lines: [String] {
-        let named = { (list: [Player]) in list.map { "\($0.name) (\($0.reason))" }.joined(separator: ", ") }
-        let lines = [out.isEmpty ? nil : "Fehlen: \(named(out)).", doubtful.isEmpty ? nil : "Fraglich: \(named(doubtful))."].compactMap { $0 }
-        return lines.isEmpty ? [looked > 0 ? "Seine Elf ist komplett." : "Kein Team zu sehen."] : lines
+extension League {
+    /// "Do., 10.12., 14:41 Uhr"
+    static func moment(_ date: Date) -> String {
+        "\(Berlin.shortDay(date).replacing(". ", with: "., ", maxReplacements: 1)), \(Berlin.time(date)) Uhr"
+    }
+
+    /// Under the outlook: which matchday it is about and when it was written.
+    var writtenLine: String {
+        let written = analysisAt.map { ", geschrieben am \(Self.moment($0))" } ?? ""
+        return "Vor Spieltag \((day ?? 0) + 1)\(written). Die Listen nebenan sind immer aktuell."
+    }
+
+    /// In the outlook's place while there is none: when it comes.
+    var waitLine: String? {
+        guard analysis == nil, let from = analysisFrom else { return nil }
+        return "Der Ausblick auf Spieltag \((day ?? 0) + 1) kommt am \(Self.moment(from)), wenn die erwarteten Aufstellungen stehen."
+    }
+
+    /// The most any active manager can still bid: the full width of the bars under the balances.
+    var mostRoom: Double { (managers ?? []).filter(\.active).map(\.room).max() ?? 0 }
+}
+
+extension League.Rival {
+    /// What his eleven is missing and how its games look, each under its own word; a player with his reason.
+    struct Fact: Equatable, Identifiable {
+        var label: String
+        var players: [Player] = []
+        var text: String?
+        var id: String { label }
+    }
+
+    var facts: [Fact] {
+        var facts: [Fact] = []
+        if !out.isEmpty { facts.append(Fact(label: out.count == 1 ? "Fehlt" : "Fehlen", players: out)) }
+        if !doubtful.isEmpty { facts.append(Fact(label: "Fraglich", players: doubtful)) }
+        if facts.isEmpty { facts.append(Fact(label: "Elf", text: looked > 0 ? "komplett" : "nicht zu sehen")) }
+        if let matchups {
+            let line = matchups.line(versus: versus)
+            facts.append(Fact(label: "Spiele", text: String(line.dropFirst("Spiele: ".count).dropLast())))
+        }
+        return facts
     }
 }
 

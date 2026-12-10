@@ -828,3 +828,15 @@ html:not([data-navigated]) .enter {
   body:has([data-desk-feed]) .page-in > :not([data-desk-feed]) { animation: none; }
   body:has([data-desk-feed]) .page-in.page-leaving > :not([data-desk-feed]) { opacity: 1; }
 }
+
+/* Liga: the switch between its three lists (liga.astro). --seg-n: how many, --seg-i: which one is on. */
+.seg { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 3px; border-radius: 999px; background: var(--surface); }
+.seg::before {
+  content: ""; position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc((100% - 6px) / var(--seg-n, 4));
+  border-radius: 999px; background: var(--surface-raised); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  transform: translateX(calc(var(--seg-i, 0) * 100%)); transition: transform 0.28s var(--ease-glide);
+}
+.seg button { position: relative; height: 34px; border-radius: 999px; font-size: 14px; font-weight: 600; color: var(--muted); transition: color 0.2s; }
+.seg button[aria-selected="true"] { color: var(--fg); }
+.seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (prefers-reduced-motion: reduce) { .seg::before { transition: none; } }

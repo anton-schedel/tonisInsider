@@ -24,19 +24,29 @@ extension NetworkTests {
             #expect(league.managers?[1].undone == 50_000_000)
             let rival = try #require(league.rivals?.first)
             #expect(rival.gapText == "430 Pkt. hinter dir")
-            #expect(rival.lines == ["Fehlen: Kane (verletzt)."])
+            #expect(rival.facts.map(\.label) == ["Fehlt", "Spiele"])
+            #expect(rival.facts.last?.text == "Ø 41\u{a0}% Siegchance, 3 von 11 bei Favoriten, schwerer als deine")
             #expect(rival.matchups?.line(versus: rival.versus) == "Spiele: Ø 41\u{a0}% Siegchance, 3 von 11 bei Favoriten, schwerer als deine.")
             #expect(league.matchups?.line(mine: true) == "Deine Spiele: Ø 48\u{a0}% Siegchance, 5 von 11 bei Favoriten.")
             #expect(try JSONDecoder.site.decode(League.self, from: answer(#""pending""#)).analysis == .pending)
             #expect(try JSONDecoder.site.decode(League.self, from: Data(#"{"done":false,"progress":0.25}"#.utf8)) == League(done: false, progress: 0.25))
         }
 
+        @Test func datesTheOutlookAndSaysWhenTheNextOneComes() throws {
+            let at = try Date("2026-12-10T13:41:00Z", strategy: .iso8601)
+            var league = League(done: true, day: 13, analysis: .text(["Absatz."]), analysisAt: at)
+            #expect(league.writtenLine == "Vor Spieltag 14, geschrieben am Do., 10.12., 14:41 Uhr. Die Listen nebenan sind immer aktuell.")
+            #expect(league.waitLine == nil)
+            league = League(done: true, day: 13, analysisFrom: at)
+            #expect(league.waitLine == "Der Ausblick auf Spieltag 14 kommt am Do., 10.12., 14:41 Uhr, wenn die erwarteten Aufstellungen stehen.")
+        }
+
         @Test func saysWhenARivalsElevenIsWhole() {
             var rival = League.Rival(id: "1", name: "A", gap: 12, out: [], doubtful: [.init(name: "Bah", reason: "nur Alternative")], looked: 11)
             #expect(rival.gapText == "12 Pkt. vor dir")
-            #expect(rival.lines == ["Fraglich: Bah (nur Alternative)."])
+            #expect(rival.facts == [.init(label: "Fraglich", players: [.init(name: "Bah", reason: "nur Alternative")])])
             rival.doubtful = []
-            #expect(rival.lines == ["Seine Elf ist komplett."])
+            #expect(rival.facts == [.init(label: "Elf", text: "komplett")])
             rival.gap = 0
             #expect(rival.gapText == "gleichauf")
         }

@@ -27,6 +27,15 @@ struct LeagueView: View {
     @Environment(Account.self) private var account
     @Environment(Tabs.self) private var tabs
     @State private var open: Set<String> = []
+    /// Which of the outlook and the three lists is shown; none picked yet: the first there is.
+    @State private var list: Panel?
+    @AppStorage(SettingsView.premiumKey) private var premium = false
+    @Environment(\.dismiss) private var dismiss
+
+    enum Panel: String, CaseIterable, Identifiable {
+        case outlook = "Ausblick", rivals = "Rivalen", bids = "Gebote", money = "Konten"
+        var id: String { rawValue }
+    }
 
     var body: some View {
         ScrollView {
@@ -86,91 +95,123 @@ struct LeagueView: View {
     }
 
     @ViewBuilder private func content(_ league: League, _ managers: [League.Manager]) -> some View {
-        if let analysis = league.analysis {
-            section("Einschätzung", detail: league.day.map { "vor Spieltag \($0 + 1)" }) {
-                switch analysis {
-                case .text(let paragraphs):
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(paragraphs, id: \.self) { Text($0).font(.system(size: 15)) }
-                    }
-                    .padding(.top, 4)
-                case .pending:
-                    VStack(alignment: .leading, spacing: 9) {
-                        ForEach([1.0, 0.92, 0.8, 0.66], id: \.self) { width in
-                            RoundedRectangle(cornerRadius: 4).fill(Color.tiSurface).frame(height: 14)
-                                .containerRelativeFrame(.horizontal, alignment: .leading) { length, _ in (length - 32) * width }
-                        }
-                    }
-                    .padding(.top, 8)
-                    .accessibilityLabel("Die Einschätzung wird geschrieben.")
-                }
-            }
+        // Before the matchday is near there is no outlook: when it comes.
+        if let wait = league.waitLine {
+            Text(wait).font(.system(size: 14)).foregroundStyle(Color.tiMuted).padding(.bottom, 20)
         }
-        if let rivals = league.rivals, !rivals.isEmpty {
-            section("Deine Konkurrenten") {
-                let intro = [league.far, league.matchups?.line(mine: true)].compactMap { $0 }.joined(separator: " ")
-                if !intro.isEmpty { Text(intro).font(.system(size: 15)).padding(.top, 4).padding(.bottom, 4) }
-                rows(rivals) { rival in
-                    HStack(alignment: .top, spacing: 12) {
-                        Avatar(url: siteURL(rival.picture), name: rival.name, size: 40)
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                                Text(rival.name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
-                                Spacer(minLength: 0)
-                                Text(rival.gapText).font(.system(size: 13)).foregroundStyle(Color.tiMuted).monospacedDigit()
-                            }
-                            ForEach(rival.lines, id: \.self) { Text($0).font(.system(size: 14)) }
-                            if let matchups = rival.matchups {
-                                Text(matchups.line(versus: rival.versus)).font(.system(size: 14)).foregroundStyle(Color.tiMuted)
-                            }
-                        }
-                    }
-                    .padding(.vertical, 12)
-                }
-            }
-        }
+        // The outlook and the three lists, one at a time; one with nothing in it has no place in the switch.
+        let rivals = league.rivals ?? []
         let habits = managers.filter { !$0.me && $0.active && $0.bids != nil }
-        if !habits.isEmpty {
-            section("So bieten die anderen") {
-                rows(habits) { manager in
-                    HStack(alignment: .top, spacing: 12) {
-                        Avatar(url: siteURL(manager.picture), name: manager.name, size: 40)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(manager.name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
-                            Text(manager.bids?.text ?? "").font(.system(size: 14))
-                            if let tip = manager.bids?.tip { Text(tip).font(.system(size: 14)).foregroundStyle(Color.tiMuted) }
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.vertical, 12)
-                }
+        let panels = Panel.allCases.filter { panel in
+            switch panel {
+            case .outlook: league.analysis != nil
+            case .rivals: !rivals.isEmpty
+            case .bids: !habits.isEmpty
+            case .money: true
             }
         }
-        section("Kontostände", detail: league.day.flatMap { $0 > 0 ? "nach Spieltag \($0)" : nil }) {
+        let shown = list.flatMap { panels.contains($0) ? $0 : nil } ?? panels[0]
+        if panels.count > 1 {
+            Picker("Ansicht", selection: Binding(get: { shown }, set: { list = $0 })) {
+                ForEach(panels) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .padding(.bottom, 16)
+        }
+        switch shown {
+        case .outlook:
+            switch league.analysis {
+            case .text(let paragraphs):
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(paragraphs, id: \.self) { Text($0).font(.system(size: 16)).lineSpacing(2) }
+                    Text(league.writtenLine).font(.system(size: 13)).foregroundStyle(Color.tiMuted).padding(.top, 4)
+                }
+            default:
+                VStack(alignment: .leading, spacing: 9) {
+                    ForEach([1.0, 0.92, 0.8, 0.66], id: \.self) { width in
+                        RoundedRectangle(cornerRadius: 4).fill(Color.tiSurface).frame(height: 14)
+                            .containerRelativeFrame(.horizontal, alignment: .leading) { length, _ in (length - 32) * width }
+                    }
+                }
+                .padding(.top, 4)
+                .accessibilityLabel("Der Ausblick wird geschrieben.")
+            }
+        case .rivals:
+            let intro = [league.far, league.matchups?.line(mine: true)].compactMap { $0 }.joined(separator: " ")
+            if !intro.isEmpty { Text(intro).font(.system(size: 15)).padding(.bottom, 4) }
+            rows(rivals) { rival in
+                HStack(alignment: .top, spacing: 12) {
+                    Avatar(url: siteURL(rival.picture), name: rival.name, size: 40)
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            Text(rival.name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                            Spacer(minLength: 0)
+                            Text(rival.gapText).font(.system(size: 13)).foregroundStyle(Color.tiMuted).monospacedDigit()
+                        }
+                        Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 4) {
+                            ForEach(rival.facts) { fact in
+                                GridRow {
+                                    Text(fact.label).foregroundStyle(Color.tiMuted).gridColumnAlignment(.leading)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        ForEach(fact.players, id: \.name) { player in
+                                            Text("\(player.name)\(Text(", \(player.reason)").foregroundStyle(Color.tiMuted))")
+                                        }
+                                        if let text = fact.text { Text(text) }
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                            }
+                        }
+                        .font(.system(size: 14))
+                    }
+                }
+                .padding(.vertical, 14)
+            }
+        case .bids:
+            rows(habits) { manager in
+                HStack(alignment: .top, spacing: 12) {
+                    Avatar(url: siteURL(manager.picture), name: manager.name, size: 40)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(manager.name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                        Text(manager.bids?.text ?? "").font(.system(size: 14))
+                        if let tip = manager.bids?.tip { Text(tip).font(.system(size: 14)).foregroundStyle(Color.tiMuted) }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.vertical, 12)
+            }
+        case .money:
             if let notes = league.notes, !notes.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(notes, id: \.self) { Text($0).font(.system(size: 15)) }
                 }
-                .padding(.top, 4).padding(.bottom, 8)
+                .padding(.bottom, 8)
             }
             rows(managers) { manager in
-                ManagerRow(manager: manager, open: open.contains(manager.id)) {
+                ManagerRow(manager: manager, most: league.mostRoom, open: open.contains(manager.id)) {
                     withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.28)) {
                         if open.contains(manager.id) { open.remove(manager.id) } else { open.insert(manager.id) }
                     }
                 }
             }
+            Text("\(league.day.flatMap { $0 > 0 ? "Stand nach Spieltag \($0). " : nil } ?? "")Der Balken zeigt, wie viel jeder noch bieten kann. Dein Kontostand kommt von Kickbase. Die der anderen sind gerechnet: das Startgeld, alle Transfers, 1.000 pro Punkt und die Prämien für Erfolge. Nur den Tagesbonus zeigt Kickbase nicht: Er ist so angesetzt, wie du ihn abholst. Rechne mit 1 bis 2 Mio. Abweichung. Ins Minus lässt Kickbase bis zu 33 % des Teamwerts.")
+                .font(.system(size: 13)).foregroundStyle(Color.tiMuted).padding(.top, 20)
         }
-        Text("Dein Kontostand kommt von Kickbase. Die der anderen sind gerechnet: das Startgeld, alle Transfers, 1.000 pro Punkt und die Prämien für Erfolge. Nur den Tagesbonus zeigt Kickbase nicht: Er ist so angesetzt, wie du ihn abholst. Rechne mit 1 bis 2 Mio. Abweichung. Ins Minus lässt Kickbase bis zu 33 % des Teamwerts.")
-            .font(.system(size: 13)).foregroundStyle(Color.tiMuted)
+        hide
     }
 
-    private func section(_ title: String, detail: String? = nil, @ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SectionTitle(title: title, detail: detail).padding(.bottom, 4)
-            content()
+    /// Liga goes away again; the build number in Einstellungen brings it back.
+    private var hide: some View {
+        VStack(spacing: 10) {
+            Button("Liga ausblenden") {
+                premium = false
+                dismiss()
+            }
+            .buttonStyle(.quiet)
+            Text("Tippst du in den Einstellungen sieben Mal auf die Build-Nummer, ist sie wieder da.")
+                .font(.system(size: 13)).foregroundStyle(Color.tiMuted).multilineTextAlignment(.center)
         }
-        .padding(.bottom, 32)
+        .padding(.top, 40)
     }
 
     /// Rows with a hairline between them.
@@ -187,6 +228,8 @@ struct LeagueView: View {
 /// A manager with his balance; opened, how it comes about and how he trades.
 private struct ManagerRow: View {
     let manager: League.Manager
+    /// The most anyone can still bid: his bar's full width.
+    let most: Double
     let open: Bool
     let toggle: () -> Void
 
@@ -210,6 +253,16 @@ private struct ManagerRow: View {
                         }
                         Text(under).font(.system(size: 13)).foregroundStyle(Color.tiMuted).monospacedDigit()
                             .multilineTextAlignment(.leading)
+                        if manager.active {
+                            GeometryReader { box in
+                                Capsule().fill(Color.tiSurface)
+                                Capsule().fill(Color.tiForeground.opacity(0.55))
+                                    .frame(width: box.size.width * (most > 0 ? min(1, max(0, manager.room / most)) : 0))
+                            }
+                            .frame(height: 3)
+                                .padding(.top, 5)
+                                .accessibilityHidden(true)
+                        }
                     }
                 }
                 .padding(.vertical, 12)

@@ -7,39 +7,48 @@ import SectionHead from "../components/SectionHead.astro";
   {/* Filled from /api/kickbase/league/ (script below): a league is read over several requests the first time. */}
   <section data-league-money>
     <p data-league-progress class="pb-2 text-[15px] text-muted" hidden></p>
-    {/* The written outlook before the matchday (lib/leagueAnalysis.ts); written while you wait the first time. */}
-    <section data-league-analysis hidden class="mb-8">
-      <SectionHead title="Einschätzung" class="mb-1"><span data-league-analysis-day></span></SectionHead>
-      <div data-league-analysis-text class="mt-1 space-y-2 text-[15px] leading-snug text-pretty"></div>
+    {/* Before the matchday is near there is no outlook: when it comes. */}
+    <p data-league-analysis-wait hidden class="mb-5 text-[14px] leading-snug text-pretty text-muted"></p>
+    {/* The outlook and the three lists, one at a time. */}
+    <div data-league-tabs hidden role="tablist" aria-label="Ansicht" class="seg mb-5">
+      <button type="button" role="tab" data-league-tab="outlook" hidden>Ausblick</button>
+      <button type="button" role="tab" data-league-tab="rivals">Rivalen</button>
+      <button type="button" role="tab" data-league-tab="bids">Gebote</button>
+      <button type="button" role="tab" data-league-tab="money">Konten</button>
+    </div>
+    {/* The written outlook (lib/leagueAnalysis.ts): there from the day before the matchday, with when it was written. */}
+    <section data-league-panel="outlook" role="tabpanel" hidden>
+      <div data-league-analysis-text class="space-y-3 text-[16px] leading-[1.45] text-pretty"></div>
+      <p data-league-analysis-at hidden class="mt-4 text-[13px] leading-[1.45] text-pretty text-muted"></p>
     </section>
     {/* Who is in reach of you in the table and what their elevens are missing (lib/leagueRivals.ts). */}
-    <section data-league-rivals hidden class="mb-8">
-      <SectionHead title="Deine Konkurrenten" class="mb-1" />
-      <p data-league-far hidden class="mt-1 mb-1 text-[15px] leading-snug text-pretty"></p>
+    <section data-league-panel="rivals" role="tabpanel" hidden>
+      <p data-league-far hidden class="mb-1 text-[15px] leading-snug text-pretty"></p>
       <ul class="divide-y divide-hairline" data-league-rivals-list></ul>
     </section>
     {/* The habit in what each of the others pays (lib/leagueBids.ts). */}
-    <section data-league-bids hidden class="mb-8">
-      <SectionHead title="So bieten die anderen" class="mb-1" />
+    <section data-league-panel="bids" role="tabpanel" hidden>
       <ul class="divide-y divide-hairline" data-league-bids-list></ul>
     </section>
-    <div data-league-body>
-      <SectionHead title="Kontostände" class="mb-1"><span data-league-day></span></SectionHead>
-      <div data-league-notes hidden class="mt-1 mb-2 space-y-2 text-[15px] leading-snug text-pretty"></div>
-      <ul class="divide-y divide-hairline" data-league-list>
-        {[0, 1, 2, 3, 4, 5].map(() => (
-          <li data-league-skeleton class="flex items-center gap-3 py-3">
-            <span class="size-10 shrink-0 rounded-full bg-surface"></span>
-            <span class="flex-1"><span class="block h-4 w-2/3 rounded bg-surface"></span><span class="mt-2 block h-3 w-1/2 rounded bg-surface"></span></span>
-          </li>
-        ))}
-      </ul>
-    </div>
-    <p data-league-note hidden class="mt-6 text-[13px] leading-[1.45] text-pretty text-muted">
-      Dein Kontostand kommt von Kickbase. Die der anderen sind gerechnet: das Startgeld, alle Transfers, 1.000 pro Punkt
-      und die Prämien für Erfolge. Nur den Tagesbonus zeigt Kickbase nicht: Er ist so angesetzt, wie du ihn abholst.
-      Rechne mit 1 bis 2 Mio. Abweichung. Ins Minus lässt Kickbase bis zu 33 % des Teamwerts.
-    </p>
+    <section data-league-panel="money" role="tabpanel" hidden>
+      <div data-league-notes hidden class="mb-2 space-y-2 text-[15px] leading-snug text-pretty"></div>
+      <ul class="divide-y divide-hairline" data-league-list></ul>
+      <p class="mt-5 text-[13px] leading-[1.45] text-pretty text-muted">
+        <span data-league-day></span>
+        Der Balken zeigt, wie viel jeder noch bieten kann. Dein Kontostand kommt von Kickbase. Die der anderen sind
+        gerechnet: das Startgeld, alle Transfers, 1.000 pro Punkt und die Prämien für Erfolge. Nur den Tagesbonus zeigt
+        Kickbase nicht: Er ist so angesetzt, wie du ihn abholst. Rechne mit 1 bis 2 Mio. Abweichung. Ins Minus lässt
+        Kickbase bis zu 33 % des Teamwerts.
+      </p>
+    </section>
+    <ul data-league-loading class="divide-y divide-hairline">
+      {[0, 1, 2, 3, 4, 5].map(() => (
+        <li class="flex items-center gap-3 py-3">
+          <span class="size-10 shrink-0 rounded-full bg-surface"></span>
+          <span class="flex-1"><span class="block h-4 w-2/3 rounded bg-surface"></span><span class="mt-2 block h-3 w-1/2 rounded bg-surface"></span></span>
+        </li>
+      ))}
+    </ul>
     {[
       { key: "signed-out", title: "Mit Kickbase anmelden", text: "Die Kontostände gehören zu deiner Kickbase-Liga.", href: "/einstellungen/#kickbase", label: "Anmelden" },
       { key: "empty", title: "Keine Liga", text: "Du bist in keiner Kickbase-Liga." },
@@ -52,23 +61,32 @@ import SectionHead from "../components/SectionHead.astro";
         {!s.href && s.label && <button type="button" data-league-retry class="press mt-6 inline-flex h-11 items-center rounded-full bg-surface px-6 text-[15px] font-semibold">{s.label}</button>}
       </div>
     ))}
+    {/* Liga goes away again; the build number in Einstellungen brings it back. */}
+    <div data-league-hide hidden class="mt-10">
+      <button type="button" data-league-hide-button class="btn btn-quiet press w-full">Liga ausblenden</button>
+      <p class="mt-2.5 text-center text-[13px] leading-[1.45] text-balance text-muted">Tippst du in den Einstellungen sieben Mal auf die Build-Nummer, ist sie wieder da.</p>
+    </div>
   </section>
 </Base>
 
 <script>
   import { h } from "../lib/commentUi.ts";
-  import { initials } from "../lib/format.ts";
+  import { initials, kickoff } from "../lib/format.ts";
   import { mio } from "../lib/leagueMoney.ts";
   import type { LeagueManager, LeagueView } from "../lib/leagueMoneyLoad.ts";
   import { matchupLine, type Matchups, type Rival, type RivalPlayer } from "../lib/leagueRivals.ts";
 
-  type Answer = ({ done: true; rivals: Rival[]; far?: string; matchups?: Matchups; analysis?: string[] | "pending" } & LeagueView) | { done: false; progress: number };
+  type Answer = ({ done: true; rivals: Rival[]; far?: string; matchups?: Matchups; analysis?: string[] | "pending"; analysisAt?: string; analysisFrom?: string } & LeagueView) | { done: false; progress: number };
   /** While the outlook is being written: asked again this often, this far apart. */
   const ANALYSIS_TRIES = 8, ANALYSIS_WAIT_MS = 5000;
   /** A league not read before takes a few requests; more than this many means something is stuck. */
   const MAX_STEPS = 40;
+  /** Which list was last looked at, for this visit. */
+  const TAB_KEY = "ti-liga-tab";
   let run = 0;
 
+  /** "Do., 10.12., 14:41 Uhr" */
+  const moment = (iso: string) => kickoff(iso).replace(" ·", ",");
   const signed = (n: number) => (n > 0 ? `+${mio(n)}` : mio(n));
 
   /** A manager's Kickbase picture, his initials under it (and instead of it when there is none). */
@@ -84,10 +102,11 @@ import SectionHead from "../components/SectionHead.astro";
     return box;
   }
 
-  function row(m: LeagueManager): HTMLElement {
+  /** A manager's balance; `most` is the most anyone can still bid (his bar's full width). */
+  function row(m: LeagueManager, most: number): HTMLElement {
     const li = h("li");
     const details = li.appendChild(h("details", "py-3"));
-    const summary = details.appendChild(h("summary", "press flex cursor-pointer list-none items-center gap-3 [&::-webkit-details-marker]:hidden"));
+    const summary = details.appendChild(h("summary", "press flex cursor-pointer list-none flex-wrap items-center gap-x-3 [&::-webkit-details-marker]:hidden"));
     summary.appendChild(avatar(m.name, m.picture));
     const text = summary.appendChild(h("span", "min-w-0 flex-1"));
     const name = text.appendChild(h("span", "block truncate text-[16px] leading-tight font-semibold", m.name));
@@ -95,6 +114,12 @@ import SectionHead from "../components/SectionHead.astro";
     text.appendChild(h("span", "mt-1 block text-[13px] leading-snug text-muted tabular-nums",
       m.active ? `${m.room > 0 ? `kann bis ${mio(m.room)} bieten` : "kann nichts mehr bieten"} · darf bis ${mio(m.limit)}` : "ohne Team"));
     summary.appendChild(h("span", "shrink-0 self-start pt-0.5 text-[16px] font-semibold tabular-nums", `${m.exact ? "" : "≈ "}${mio(m.cash)}`));
+    // How much he can still bid, against the most anyone can: the same width in every row.
+    if (m.active) {
+      const track = summary.appendChild(h("span", "mt-2.5 ml-[52px] block h-[3px] basis-full overflow-hidden rounded-full bg-surface"));
+      track.setAttribute("aria-hidden", "true");
+      track.appendChild(h("span", "block h-full rounded-full bg-fg/55")).style.width = `${most > 0 ? Math.max(0, Math.min(1, m.room / most)) * 100 : 0}%`;
+    }
     const list = details.appendChild(h("dl", "mt-3 ml-[52px] grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5 text-[14px] tabular-nums"));
     const line = (label: string, amount: string) => {
       list.appendChild(h("dt", "min-w-0 text-muted", label));
@@ -118,25 +143,33 @@ import SectionHead from "../components/SectionHead.astro";
     return li;
   }
 
-  const named = (list: RivalPlayer[]) => list.map((p) => `${p.name} (${p.reason})`).join(", ");
-
   function rivalRow(r: Rival): HTMLElement {
-    const li = h("li", "flex items-start gap-3 py-3");
+    const li = h("li", "flex items-start gap-3 py-3.5");
     li.appendChild(avatar(r.name, r.picture));
     const text = li.appendChild(h("div", "min-w-0 flex-1"));
     const top = text.appendChild(h("div", "flex items-baseline gap-3"));
     top.appendChild(h("span", "min-w-0 flex-1 truncate text-[16px] leading-tight font-semibold", r.name));
     const gap = Math.abs(r.gap).toLocaleString("de-DE");
     top.appendChild(h("span", "shrink-0 text-[13px] text-muted tabular-nums", r.gap === 0 ? "gleichauf" : `${gap} Pkt. ${r.gap > 0 ? "vor" : "hinter"} dir`));
-    const lines = [
-      r.out.length ? `Fehlen: ${named(r.out)}.` : "",
-      r.doubtful.length ? `Fraglich: ${named(r.doubtful)}.` : "",
-    ].filter(Boolean);
-    for (const l of lines.length ? lines : [r.looked ? "Seine Elf ist komplett." : "Kein Team zu sehen."]) {
-      text.appendChild(h("p", "mt-1 text-[14px] leading-snug text-pretty", l));
-    }
-    // How his eleven's games look by the odds, against yours.
-    if (r.matchups) text.appendChild(h("p", "mt-1 text-[14px] leading-snug text-pretty text-muted", matchupLine(r.matchups, r.versus).replace(/ %/g, "\u00a0%")));
+    // What his eleven is missing and how its games look, each under its own word.
+    const facts = text.appendChild(h("dl", "mt-1.5 grid grid-cols-[4.25rem_1fr] gap-y-1 text-[14px] leading-snug"));
+    const fact = (label: string) => {
+      facts.appendChild(h("dt", "text-muted", label));
+      return facts.appendChild(h("dd", "min-w-0 text-pretty"));
+    };
+    const players = (label: string, list: RivalPlayer[]) => {
+      if (!list.length) return;
+      const dd = fact(label);
+      for (const p of list) {
+        const line = dd.appendChild(h("span", "block", p.name));
+        line.appendChild(h("span", "text-muted", `, ${p.reason}`));
+      }
+    };
+    players(r.out.length === 1 ? "Fehlt" : "Fehlen", r.out);
+    players("Fraglich", r.doubtful);
+    if (!r.out.length && !r.doubtful.length) fact("Elf").textContent = r.looked ? "komplett" : "nicht zu sehen";
+    // By the odds, against yours.
+    if (r.matchups) fact("Spiele").textContent = matchupLine(r.matchups, r.versus).replace(/^Spiele: /, "").replace(/\.$/, "").replace(/ %/g, "\u00a0%");
     return li;
   }
 
@@ -150,14 +183,18 @@ import SectionHead from "../components/SectionHead.astro";
     return li;
   }
 
-  /** The outlook's paragraphs, or grey lines while it is being written. */
-  function drawAnalysis(root: HTMLElement, analysis: string[] | "pending" | undefined, day: number) {
-    const box = root.querySelector<HTMLElement>("[data-league-analysis]")!;
-    const text = box.querySelector<HTMLElement>("[data-league-analysis-text]")!;
-    box.hidden = !analysis;
-    if (!analysis) return;
-    box.querySelector("[data-league-analysis-day]")!.textContent = `vor Spieltag ${day + 1}`;
-    if (analysis === "pending") {
+  /** The outlook's paragraphs with when they were written, or grey lines while it is being written; without one, when it comes. */
+  function drawAnalysis(root: HTMLElement, data: Extract<Answer, { done: true }>, gaveUp: boolean) {
+    const analysis = data.analysis === "pending" && gaveUp ? undefined : data.analysis;
+    const text = root.querySelector<HTMLElement>("[data-league-analysis-text]")!;
+    const at = root.querySelector<HTMLElement>("[data-league-analysis-at]")!;
+    const wait = root.querySelector<HTMLElement>("[data-league-analysis-wait]")!;
+    root.querySelector<HTMLElement>('[data-league-tab="outlook"]')!.hidden = !analysis;
+    wait.hidden = !!analysis || !data.analysisFrom;
+    if (!analysis) {
+      if (data.analysisFrom) wait.textContent = `Der Ausblick auf Spieltag ${data.day + 1} kommt am ${moment(data.analysisFrom)}, wenn die erwarteten Aufstellungen stehen.`;
+    } else if (analysis === "pending") {
+      at.hidden = true;
       if (!text.querySelector("[data-pending]")) {
         text.replaceChildren(...["w-full", "w-11/12", "w-4/5", "w-2/3"].map((w) => {
           const line = h("span", `block h-3.5 ${w} rounded bg-surface`);
@@ -165,7 +202,26 @@ import SectionHead from "../components/SectionHead.astro";
           return line;
         }));
       }
-    } else text.replaceChildren(...analysis.map((p) => h("p", "", p)));
+    } else {
+      text.replaceChildren(...analysis.map((p) => h("p", "", p)));
+      at.hidden = false;
+      at.textContent = `Vor Spieltag ${data.day + 1}${data.analysisAt ? `, geschrieben am ${moment(data.analysisAt)}` : ""}. Die Listen nebenan sind immer aktuell.`;
+    }
+    // The switch follows: the outlook's place comes and goes with it.
+    let wanted: string | null = null;
+    try { wanted = sessionStorage.getItem(TAB_KEY); } catch {}
+    pick(root, wanted);
+  }
+
+  /** Shows one of the lists; `wanted` falls back to the first that has something. */
+  function pick(root: HTMLElement, wanted?: string | null) {
+    const tabs = [...root.querySelectorAll<HTMLElement>("[data-league-tab]")].filter((t) => !t.hidden);
+    const on = tabs.find((t) => t.dataset.leagueTab === wanted) ?? tabs[0];
+    const bar = root.querySelector<HTMLElement>("[data-league-tabs]")!;
+    bar.style.setProperty("--seg-n", String(tabs.length));
+    bar.style.setProperty("--seg-i", String(tabs.indexOf(on)));
+    for (const t of tabs) t.setAttribute("aria-selected", String(t === on));
+    for (const p of root.querySelectorAll<HTMLElement>("[data-league-panel]")) p.hidden = p.dataset.leaguePanel !== on?.dataset.leagueTab;
   }
 
   async function load(tries = 0) {
@@ -179,13 +235,15 @@ import SectionHead from "../components/SectionHead.astro";
     const list = root.querySelector<HTMLElement>("[data-league-list]")!;
     const progress = root.querySelector<HTMLElement>("[data-league-progress]")!;
     const notes = root.querySelector<HTMLElement>("[data-league-notes]")!;
-    const body = root.querySelector<HTMLElement>("[data-league-body]")!;
-    const rivals = root.querySelector<HTMLElement>("[data-league-rivals]")!;
-    const bids = root.querySelector<HTMLElement>("[data-league-bids]")!;
+    const loading = root.querySelector<HTMLElement>("[data-league-loading]")!;
+    const tabs = root.querySelector<HTMLElement>("[data-league-tabs]")!;
+    root.querySelector<HTMLElement>("[data-league-hide]")!.hidden = false;
+    /** A state's message alone, or (none) the lists' grey rows until they are there. */
     const show = (state?: string) => {
       for (const el of root.querySelectorAll<HTMLElement>("[data-league-state]")) el.hidden = el.dataset.leagueState !== state;
-      body.hidden = !!state;
-      if (state) rivals.hidden = bids.hidden = root.querySelector<HTMLElement>("[data-league-analysis]")!.hidden = true;
+      for (const el of root.querySelectorAll<HTMLElement>("[data-league-panel], [data-league-analysis-wait]")) el.hidden = true;
+      tabs.hidden = true;
+      loading.hidden = !!state;
       progress.hidden = true;
     };
     const league = new URLSearchParams(location.search).get("league");
@@ -204,27 +262,31 @@ import SectionHead from "../components/SectionHead.astro";
         }
         if (!data.managers.length) return show("empty");
         // Asked again only for the outlook: the lists stay as they are (a row you opened stays open).
+        const again = () => data.analysis === "pending" && tries < ANALYSIS_TRIES && setTimeout(() => mine === run && void load(tries + 1), ANALYSIS_WAIT_MS);
         if (tries) {
-          drawAnalysis(root, data.analysis === "pending" && tries >= ANALYSIS_TRIES ? undefined : data.analysis, data.day);
-          if (data.analysis === "pending" && tries < ANALYSIS_TRIES) setTimeout(() => mine === run && void load(tries + 1), ANALYSIS_WAIT_MS);
+          drawAnalysis(root, data, tries >= ANALYSIS_TRIES);
+          again();
           return;
         }
         progress.hidden = true;
+        loading.hidden = true;
         root.querySelector("[data-league-rivals-list]")!.replaceChildren(...data.rivals.map(rivalRow));
         const far = root.querySelector<HTMLElement>("[data-league-far]")!;
         far.textContent = [data.far, data.matchups && matchupLine(data.matchups, undefined, true).replace(/ %/g, "\u00a0%")].filter(Boolean).join(" ");
         far.hidden = !far.textContent;
-        rivals.hidden = data.rivals.length === 0;
         const habits = data.managers.filter((m) => !m.me && m.active && m.bids);
         root.querySelector("[data-league-bids-list]")!.replaceChildren(...habits.map(bidRow));
-        bids.hidden = habits.length === 0;
-        root.querySelector("[data-league-day]")!.textContent = data.day ? `nach Spieltag ${data.day}` : "";
+        root.querySelector("[data-league-day]")!.textContent = data.day ? `Stand nach Spieltag ${data.day}. ` : "";
         notes.replaceChildren(...data.notes.map((text) => h("p", "", text)));
         notes.hidden = data.notes.length === 0;
-        list.replaceChildren(...data.managers.map(row));
-        root.querySelector<HTMLElement>("[data-league-note]")!.hidden = false;
-        drawAnalysis(root, data.analysis === "pending" && tries >= ANALYSIS_TRIES ? undefined : data.analysis, data.day);
-        if (data.analysis === "pending" && tries < ANALYSIS_TRIES) setTimeout(() => mine === run && void load(tries + 1), ANALYSIS_WAIT_MS);
+        const most = Math.max(0, ...data.managers.filter((m) => m.active).map((m) => m.room));
+        list.replaceChildren(...data.managers.map((m) => row(m, most)));
+        // A list with nothing in it has no place in the switch.
+        root.querySelector<HTMLElement>('[data-league-tab="rivals"]')!.hidden = data.rivals.length === 0;
+        root.querySelector<HTMLElement>('[data-league-tab="bids"]')!.hidden = habits.length === 0;
+        tabs.hidden = false;
+        drawAnalysis(root, data, false);
+        again();
         return;
       }
       show("error");
@@ -235,6 +297,17 @@ import SectionHead from "../components/SectionHead.astro";
 
   document.addEventListener("astro:page-load", () => void load());
   document.addEventListener("click", (e) => {
-    if ((e.target as Element).closest("[data-league-retry]")) void load();
+    const target = e.target as Element;
+    if (target.closest("[data-league-retry]")) return void load();
+    const tab = target.closest<HTMLElement>("[data-league-tab]");
+    if (tab) {
+      try { sessionStorage.setItem(TAB_KEY, tab.dataset.leagueTab!); } catch {}
+      return pick(tab.closest<HTMLElement>("[data-league-money]")!, tab.dataset.leagueTab);
+    }
+    // Hidden again: the key goes, and News loads afresh without the tab.
+    if (target.closest("[data-league-hide-button]")) {
+      try { localStorage.removeItem("ti-premium"); } catch {}
+      location.assign("/");
+    }
   });
 </script>
