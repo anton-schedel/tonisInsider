@@ -1,16 +1,31 @@
-import type { Article, Lineup } from "./types.ts";
+import type { Article, Lineup, State } from "./types.ts";
 import { confirmedLineup } from "../src/lib/lineupNews.ts";
+import { toFixtures } from "../src/lib/fixtures.ts";
+import { chancesFor } from "../src/lib/odds.ts";
+import { matchInsights } from "../src/lib/scorers.ts";
 
 /**
  * LigaInsider's predicted XI as a Kickbase manager last saw it: Kickbase locks the lineup at the matchday's first
  * kickoff, so every club's prediction is saved once, from 90 minutes before that kickoff (Friday 19:00 for a
- * 20:30 game). Later the confirmed XI is added, so the predictions' reliability per club can be measured.
+ * 20:30 game), together with the bookmakers' odds for its game at that moment. Later the confirmed XI is added, so
+ * the predictions' reliability can be measured and an estimate of the matchday replayed with what was known then.
  */
-export type PredictedPlayer = { id: number; name: string; doubtful?: true; alternative?: { id: number; name: string } };
+/** goal, scorer: the bookmakers' chance at that moment that he scores, and that he scores or assists, in percent. */
+export type PredictedPlayer = { id: number; name: string; doubtful?: true; alternative?: { id: number; name: string }; goal?: number; scorer?: number };
+/**
+ * What the bookmakers gave a club for its game at that moment, in percent: to win, draw and lose, and to keep a
+ * clean sheet (its own chance and the opponent's). Kept so an estimate of the matchday's points can be replayed
+ * later with what was known then (src/lib/expectedPoints.ts).
+ */
+export type ClubOdds = { win: number; draw: number; loss: number; cleanSheet?: number; opponentCleanSheet?: number };
+/** The odds as the scraper has them when a matchday is saved. */
+export type OddsNow = Pick<State, "odds" | "scorers">;
 export type ClubPrediction = {
   kickoff?: string;
   opponent?: string;
   xi: PredictedPlayer[];
+  /** The odds for its game when the prediction was saved (matchdays saved before this was added have none). */
+  odds?: ClubOdds;
   /** LigaInsider's "Aufstellung von …" for this match: the XI as text ("Kobel – Ryerson, Anton, …"). */
   confirmed?: string;
 };
@@ -37,12 +52,27 @@ export function predictionDue(lineups: Lineup[], saved: SavedPrediction[], now: 
   return undefined;
 }
 
-export function snapshotPrediction(lineups: Lineup[], matchday: number, firstKickoff: string, now: Date): SavedPrediction {
+export function snapshotPrediction(lineups: Lineup[], matchday: number, firstKickoff: string, now: Date, oddsNow: OddsNow = {}): SavedPrediction {
   const clubs: Record<string, ClubPrediction> = {};
+  const fixtures = toFixtures(lineups);
   for (const l of lineups) {
     const players = l.lines.flat();
     if (l.matchday !== matchday || !players.length) continue;
+    // The club's game by the bookmakers, where they have it.
+    const fixture = fixtures.find((f) => f.home === l || f.away === l);
+    const chances = fixture && chancesFor(fixture, oddsNow.odds);
+    const insights = fixture && matchInsights(fixture, oddsNow.odds, oddsNow.scorers);
+    const home = fixture?.home === l;
+    const odds: ClubOdds | undefined = chances && {
+      win: home ? chances.home : chances.away, draw: chances.draw, loss: home ? chances.away : chances.home,
+      ...(insights ? { cleanSheet: home ? insights.cleanSheet.home : insights.cleanSheet.away, opponentCleanSheet: home ? insights.cleanSheet.away : insights.cleanSheet.home } : {}),
+    };
+    const chanceOf = (p: (typeof players)[number]) => {
+      const one = insights?.player(p);
+      return { ...(one?.goal !== undefined ? { goal: one.goal } : {}), ...(one?.scorer !== undefined ? { scorer: one.scorer } : {}) };
+    };
     clubs[l.club.slug] = {
+      ...(odds ? { odds } : {}),
       ...(l.kickoff ? { kickoff: l.kickoff } : {}),
       ...(l.opponent ? { opponent: l.opponent.name } : {}),
       xi: players.map((p) => ({
@@ -50,6 +80,7 @@ export function snapshotPrediction(lineups: Lineup[], matchday: number, firstKic
         name: p.name,
         ...(p.status === "doubtful" ? { doubtful: true as const } : {}),
         ...(p.alternative ? { alternative: { id: p.alternative.id, name: p.alternative.name } } : {}),
+        ...chanceOf(p),
       })),
     };
   }
@@ -77,9 +108,10 @@ export function addConfirmed(saved: SavedPrediction[], articles: Pick<Article, "
 /** One scrape run's part: save the due matchday, fill in confirmed lineups. */
 export function recordPredictions(
   saved: SavedPrediction[] | undefined, lineups: Lineup[], articles: Pick<Article, "url" | "bodyHtml" | "club" | "publishedAt">[], now: Date,
+  oddsNow: OddsNow = {},
 ): { predictions: SavedPrediction[]; changed: boolean } {
   const before = saved ?? [];
   const due = predictionDue(lineups, before, now);
-  const predictions = addConfirmed(due ? [...before, snapshotPrediction(lineups, due.matchday, due.firstKickoff, now)] : before, articles);
+  const predictions = addConfirmed(due ? [...before, snapshotPrediction(lineups, due.matchday, due.firstKickoff, now, oddsNow)] : before, articles);
   return { predictions, changed: JSON.stringify(predictions) !== JSON.stringify(before) };
 }

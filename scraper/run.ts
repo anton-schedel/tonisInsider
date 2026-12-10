@@ -414,9 +414,9 @@ export async function run({ store, fetcher, publicDir, now, codeVersion, oddsApi
     }
   }
 
-  // The predicted XIs as a manager last saw them before the matchday's lineup locks, and later the confirmed ones
+  // The predicted XIs as a manager last saw them before the matchday's lineup locks, with that moment's odds, and later the confirmed ones
   // (before the retention below can drop a lineup post). Not shown yet, so no rebuild: the state carries them.
-  const { predictions, changed: predictionsChanged } = recordPredictions(state.predictions, store.lineups(), store.articles(), now);
+  const { predictions, changed: predictionsChanged } = recordPredictions(state.predictions, store.lineups(), store.articles(), now, { odds: state.odds, scorers: state.scorers });
   if (predictionsChanged) state.predictions = predictions;
 
   // 4. Retention: drop old articles, unless LigaInsider still lists them (else we'd re-fetch them every run).

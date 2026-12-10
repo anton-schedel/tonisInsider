@@ -64,6 +64,19 @@ describe("snapshotPrediction", () => {
     });
   });
 
+  it("keeps the bookmakers' odds for each club's game as they stood then", () => {
+    const club = (name: string, opponent: string, home: boolean): Lineup => ({ ...lineup(name, SATURDAY), club: { id: name.length, slug: name, name }, opponent: { name: opponent, home } });
+    const odds = [{ home: "Borussia Dortmund", away: "Werder Bremen", kickoff: SATURDAY, chances: { home: 60, draw: 22, away: 18 }, books: 5 }];
+    const p = snapshotPrediction([club("Borussia Dortmund", "SV Werder Bremen", true), club("SV Werder Bremen", "Borussia Dortmund", false)], 10, FRIDAY, new Date("2026-11-06T18:00:00.000Z"), { odds });
+    expect(p.clubs["Borussia Dortmund"].odds).toMatchObject({ win: 60, draw: 22, loss: 18 });
+    expect(p.clubs["SV Werder Bremen"].odds).toMatchObject({ win: 18, draw: 22, loss: 60 });
+    // A clean sheet for the one is the other's failing to score.
+    expect(p.clubs["Borussia Dortmund"].odds?.cleanSheet).toBe(p.clubs["SV Werder Bremen"].odds?.opponentCleanSheet);
+    expect(p.clubs["Borussia Dortmund"].odds?.cleanSheet).toBeGreaterThan(p.clubs["SV Werder Bremen"].odds!.cleanSheet!);
+    // Without odds, as before.
+    expect(snapshotPrediction(lineups, 10, FRIDAY, new Date("2026-11-06T18:00:00.000Z")).clubs["sc-freiburg"].odds).toBeUndefined();
+  });
+
   it("skips a club whose page had no players", () => {
     const p = snapshotPrediction([lineup("leer", SATURDAY, 10, [])], 10, FRIDAY, new Date("2026-11-06T18:00:00.000Z"));
     expect(p.clubs).toEqual({});
