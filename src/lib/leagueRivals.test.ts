@@ -38,6 +38,15 @@ describe("rivalGaps", () => {
     expect(rivalGaps(players, squad, players.map((p) => p.id)).expected).toBeUndefined();
   });
 
+  it("fills the place of a player he has sold since with the best he has left who is fit and expected to start", () => {
+    const players = [...["A", "B", "C", "D", "E", "F", "G", "H", "I"].map((n, i) => player(n, 100 - i)), player("Hurt", 300, 1), player("New", 250), player("Second", 240), player("Third", 20)];
+    const squad = players.map((p) => li(p.name === "New" ? "bench" : "start"));
+    // Two of his last eleven are gone ("X", "Y"): Second and Third step in; the injured one and the one who
+    // isn't expected to start don't.
+    const gaps = rivalGaps(players, squad, ["A", "B", "C", "D", "E", "F", "G", "H", "I", "X", "Y"], [], undefined, (p) => (p.name === "Third" ? 1000 : 0));
+    expect(gaps).toMatchObject({ looked: 11, out: [], doubtful: [], expected: 1000 });
+  });
+
   it("gives a player in doubt his track record, where there is one", () => {
     const players = ["A", "B", "C", "D", "E", "F", "G"].map((n, i) => player(n, 100 - i));
     const squad = [li("alternative"), li("bench"), ...players.slice(2).map(() => li("start"))];

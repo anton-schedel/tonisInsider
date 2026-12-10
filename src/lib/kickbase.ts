@@ -243,7 +243,8 @@ export async function matchDetails(fetchFn: Fetch, token: string, matchId: strin
 
 /**
  * The league's managers with their team values, and the matchday Kickbase is on. points and place: the season's
- * table; lineup: the players of his eleven as it stands (Kickbase ids).
+ * table; lineup: the players of the eleven he fielded on that matchday (Kickbase ids) — the last one, not the one
+ * he has set up for the next: Kickbase shows nobody another manager's coming eleven (your own: myEleven).
  */
 export type KbRanking = { name: string; day: number; managers: { id: string; name: string; teamValue: number; picture?: string; points?: number; place?: number; lineup?: string[] }[] };
 

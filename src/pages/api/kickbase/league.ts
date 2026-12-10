@@ -1,6 +1,6 @@
 import type { APIRoute } from "astro";
 import { env } from "cloudflare:workers";
-import { clubTable, KickbaseAuthError, KickbaseTokenError, leagues, leagueStart, login, managerLineup, managerSquad, managerTransfers, myBalance, ranking, type KbSquadPlayer } from "../../../lib/kickbase.ts";
+import { clubTable, KickbaseAuthError, KickbaseTokenError, leagues, leagueStart, login, myEleven, managerLineup, managerSquad, managerTransfers, myBalance, ranking, type KbSquadPlayer } from "../../../lib/kickbase.ts";
 import { toFixtures } from "../../../lib/fixtures.ts";
 import { contenders, rivalGaps, versus, type Rival } from "../../../lib/leagueRivals.ts";
 import { mapClubs, matchSquad, type MyPlayer } from "../../../lib/match.ts";
@@ -56,8 +56,8 @@ export const GET: APIRoute = async ({ url, cookies, locals }) => {
     if (!step.done) return { done: false, progress: step.progress };
     // Everyone's squad as it is now: what the transfers are checked against, and the neighbours' players.
     const squads: Record<string, KbSquadPlayer[]> = {};
-    const [cash, history, snapshot, table] = await Promise.all([
-      myBalance(fetch, token, league).catch(() => undefined), loadKbHistory(url).catch(() => undefined),
+    const [cash, eleven, history, snapshot, table] = await Promise.all([
+      myBalance(fetch, token, league).catch(() => undefined), myEleven(fetch, token, league).catch(() => undefined), loadKbHistory(url).catch(() => undefined),
       loadSnapshot(url).catch(() => undefined), clubTable(fetch, token).catch(() => []),
       ...step.ranking.managers.map((m) => managerSquad(fetch, token, league, m.id).then((s) => void (squads[m.id] = s)).catch(() => undefined)),
     ]);
@@ -100,7 +100,9 @@ export const GET: APIRoute = async ({ url, cookies, locals }) => {
       const squad = squads[id];
       if (!squad) return undefined;
       const matched = matchSquad(squad, clubs);
-      return rivalGaps(squad, matched, step.ranking.managers.find((r) => r.id === id)?.lineup, matched.map(winOf), recordOf, ifStarting);
+      // The ranking has everyone's eleven of the last matchday; your own is the one you have set up now.
+      const fielded = id === me?.id && eleven?.starters.length ? eleven.starters.map((p) => p.id) : step.ranking.managers.find((r) => r.id === id)?.lineup;
+      return rivalGaps(squad, matched, fielded, matched.map(winOf), recordOf, ifStarting);
     };
     const mine = me && gapsOf(me.id);
     // Your own squad, for marking your players on the accuracy page (lib/predictionScore.ts isOwn).

@@ -86,7 +86,11 @@ export function rivalGaps(players: KbSquadPlayer[], squad: MyPlayer[], lineup: s
   ifStarting?: (p: KbSquadPlayer, li: MyPlayer | undefined) => number | undefined): Pick<Rival, "out" | "doubtful" | "looked" | "matchups" | "expected"> {
   const rows = players.map((p, i) => ({ p, li: squad[i], win: win[i] }));
   const fielded = lineup?.length ? rows.filter((r) => lineup.includes(r.p.id)) : [];
-  const key = (fielded.length >= 7 ? fielded : [...rows].sort((a, b) => b.p.average - a.p.average).slice(0, KEY_PLAYERS))
+  const best = [...rows].sort((a, b) => b.p.average - a.p.average);
+  // `lineup` is the eleven he last fielded (your own: the one set up now). Whoever of it he has sold since is
+  // replaced by the best player he has left who is fit and expected to start (he wouldn't field another); with too few of it left, his
+  // eleven best.
+  const key = (fielded.length >= 7 ? [...fielded, ...best.filter((r) => !fielded.includes(r) && r.p.fitness === 0 && r.li?.status !== "bench" && r.li?.status !== "alternative")].slice(0, Math.max(fielded.length, KEY_PLAYERS)) : best.slice(0, KEY_PLAYERS))
     .sort((a, b) => b.p.average - a.p.average);
   const out: RivalPlayer[] = [], raw: { player: RivalPlayer; li?: MyPlayer }[] = [];
   const doubtful = { push: (player: RivalPlayer, li?: MyPlayer) => raw.push({ player, li }) };

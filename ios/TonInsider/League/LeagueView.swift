@@ -169,6 +169,7 @@ struct LeagueView: View {
                                             if let record = player.record { Text(record).font(.system(size: 13)).foregroundStyle(Color.tiMuted) }
                                         }
                                         if let text = fact.text { Text(text) }
+                                        if let note = fact.note { Text(note).foregroundStyle(Color.tiMuted) }
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 }
@@ -180,7 +181,7 @@ struct LeagueView: View {
                 .padding(.vertical, 14)
             }
             if ((league.you.map { [$0] } ?? []) + rivals).contains(where: { ($0.expected ?? 0) > 0 }) {
-                Text("„Erwartet“ ist gerechnet, nicht geraten: der Punkteschnitt jedes Spielers, wenn er beginnt, verschoben um die Wettquoten seines Spiels (Sieg, zu null), fragliche Spieler halb, Ausfälle gar nicht. Ein einzelner Spieltag schwankt um einige hundert Punkte: Es zeigt, wohin die Daten zeigen, mehr nicht.")
+                Text("„Erwartet“ ist gerechnet, nicht geraten: der Punkteschnitt jedes Spielers, wenn er beginnt, verschoben um die Wettquoten seines Spiels (Sieg, zu null), fragliche Spieler halb, Ausfälle gar nicht. Ein einzelner Spieltag schwankt um einige hundert Punkte: Es zeigt, wohin die Daten zeigen, mehr nicht. Bei dir zählt die Elf, die du gerade aufgestellt hast; bei den anderen die vom letzten Spieltag (ihre neue zeigt Kickbase erst zum Anpfiff).")
                     .font(.system(size: 13)).foregroundStyle(Color.tiMuted).padding(.top, 16)
             }
         case .bids:

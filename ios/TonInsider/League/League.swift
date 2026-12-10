@@ -142,6 +142,8 @@ extension League.Rival {
         var label: String
         var players: [Player] = []
         var text: String?
+        /// A quieter line under the text.
+        var note: String?
         var id: String { label }
     }
 
@@ -154,8 +156,9 @@ extension League.Rival {
             facts.append(Fact(label: "Erwartet", text: "etwa \(expected.formatted(.number.locale(Locale(identifier: "de_DE")))) Punkte"))
         }
         if let matchups {
-            let line = matchups.line(versus: versus)
-            facts.append(Fact(label: "Spiele", text: String(line.dropFirst("Spiele: ".count).dropLast())))
+            // Each part on a line of its own: on a phone the one sentence broke wherever it happened to.
+            facts.append(Fact(label: "Spiele", text: "Ø \(matchups.win)\u{a0}% Siegchance\n\(matchups.favourites) von \(matchups.players) bei Favoriten",
+                              note: versus.map { $0 == "ähnlich" ? "ähnlich wie deine" : "\($0) als deine" }))
         }
         return facts
     }

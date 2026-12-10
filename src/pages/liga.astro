@@ -34,7 +34,8 @@ const score = predictionScore(state().predictions ?? []);
       <p data-league-expected-note hidden class="mt-4 text-[13px] leading-[1.45] text-pretty text-muted">
         „Erwartet“ ist gerechnet, nicht geraten: der Punkteschnitt jedes Spielers, wenn er beginnt, verschoben um die
         Wettquoten seines Spiels (Sieg, zu null), fragliche Spieler halb, Ausfälle gar nicht. Ein einzelner Spieltag
-        schwankt um einige hundert Punkte: Es zeigt, wohin die Daten zeigen, mehr nicht.
+        schwankt um einige hundert Punkte: Es zeigt, wohin die Daten zeigen, mehr nicht. Bei dir zählt die Elf, die
+        du gerade aufgestellt hast; bei den anderen die vom letzten Spieltag (ihre neue zeigt Kickbase erst zum Anpfiff).
       </p>
     </section>
     {/* The habit in what each of the others pays (lib/leagueBids.ts). */}
@@ -200,7 +201,13 @@ const score = predictionScore(state().predictions ?? []);
     // About how many points the data expects of his eleven (lib/expectedPoints.ts).
     if (r.expected) fact("Erwartet").textContent = `etwa ${r.expected.toLocaleString("de-DE")} Punkte`;
     // By the odds, against yours.
-    if (r.matchups) fact("Spiele").textContent = matchupLine(r.matchups, r.versus).replace(/^Spiele: /, "").replace(/\.$/, "").replace(/ %/g, "\u00a0%");
+    // Each part on a line of its own: on a phone the one sentence broke wherever it happened to.
+    if (r.matchups) {
+      const dd = fact("Spiele");
+      dd.appendChild(h("span", "block", `Ø ${r.matchups.win}\u00a0% Siegchance`));
+      dd.appendChild(h("span", "block", `${r.matchups.favourites} von ${r.matchups.players} bei Favoriten`));
+      if (r.versus) dd.appendChild(h("span", "block text-muted", r.versus === "ähnlich" ? "ähnlich wie deine" : `${r.versus} als deine`));
+    }
     return li;
   }
 
