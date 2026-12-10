@@ -9,6 +9,8 @@ import { loadSnapshot } from "../../../lib/snapshotServer.ts";
 import { askClaude } from "../../../lib/claude.ts";
 import { askModel, modelFromEnv } from "../../../lib/coachBots.ts";
 import { analysisPrompt, analysisText, outlookStep } from "../../../lib/leagueAnalysis.ts";
+import { expectedIfStarting, pointsModel, type GameOdds } from "../../../lib/expectedPoints.ts";
+import { matchInsights } from "../../../lib/scorers.ts";
 import { isOwn, playerRecord, predictionScore } from "../../../lib/predictionScore.ts";
 import { advance, leagueView, STATE_VERSION, type LeagueState } from "../../../lib/leagueMoneyLoad.ts";
 import { loadKbHistory } from "../../../lib/kbHistoryServer.ts";
@@ -77,12 +79,28 @@ export const GET: APIRoute = async ({ url, cookies, locals }) => {
       const one = club && scored.find((s) => isOwn(s, [{ club, name: p.kickbase.name, ...(p.ligainsider ? { id: p.ligainsider.id } : {}) }]));
       return one ? playerRecord(one) : undefined;
     };
+    // About how many points a player gets if he starts (lib/expectedPoints.ts): his average, moved by his club's odds.
+    const points = history ? pointsModel(history) : undefined;
+    const oddsOf = (p: MyPlayer): GameOdds | undefined => {
+      const fixture = p.lineup && fixtures.find((f) => f.home === p.lineup || f.away === p.lineup);
+      const chances = fixture && chancesFor(fixture, snapshot?.state.odds);
+      const sheets = fixture && matchInsights(fixture, snapshot?.state.odds, snapshot?.state.scorers)?.cleanSheet;
+      if (!fixture || !chances || !sheets) return undefined;
+      const home = fixture.home === p.lineup;
+      return {
+        win: home ? chances.home : chances.away, draw: chances.draw, loss: home ? chances.away : chances.home,
+        cleanSheet: home ? sheets.home : sheets.away, opponentCleanSheet: home ? sheets.away : sheets.home,
+      };
+    };
+    // A player the season's history doesn't know: Kickbase's own average for him.
+    const ifStarting = (p: KbSquadPlayer, li: MyPlayer | undefined) =>
+      (points && expectedIfStarting(points, p.id, li && oddsOf(li))) ?? (p.average > 0 ? p.average : undefined);
     /** A manager's eleven: what it is missing and how its games look. */
     const gapsOf = (id: string) => {
       const squad = squads[id];
       if (!squad) return undefined;
       const matched = matchSquad(squad, clubs);
-      return rivalGaps(squad, matched, step.ranking.managers.find((r) => r.id === id)?.lineup, matched.map(winOf), recordOf);
+      return rivalGaps(squad, matched, step.ranking.managers.find((r) => r.id === id)?.lineup, matched.map(winOf), recordOf, ifStarting);
     };
     const mine = me && gapsOf(me.id);
     // Your own squad, for marking your players on the accuracy page (lib/predictionScore.ts isOwn).

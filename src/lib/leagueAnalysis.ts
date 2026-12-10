@@ -39,7 +39,7 @@ export type AnalysisInput = {
   /** What is said about the one right above you when he is out of reach. */
   far?: string;
   /** Your own eleven's gaps and games, reckoned like a rival's. */
-  mine?: Pick<Rival, "out" | "doubtful" | "matchups">;
+  mine?: Pick<Rival, "out" | "doubtful" | "matchups" | "expected">;
 };
 
 const SYSTEM = [
@@ -54,7 +54,7 @@ const SYSTEM = [
   "- Sag zuerst, bei welchem Konkurrenten die Elf geschwächt ist. \"fehlen\" sind sichere Ausfälle; \"fraglich\" ist offen (auch \"nicht in der erwarteten Startelf\" heißt nur: nicht eingeplant) und darf nie als Ausfall dargestellt werden.",
   "- Dann der Transfermarkt: wer mehr bieten kann als er, wer kaum noch, und wie man die Konkurrenten überbietet (\"gebote\" beschreibt ihre Gewohnheit, \"tipp\" was dagegen hilft).",
   "- Danach, was er selbst tun muss: ist sein Kontostand negativ, muss er bis zum Anpfiff ins Plus, sonst gibt es keine Punkte; fehlen ihm selbst Spieler, nenne sie.",
-  "- Schließe mit einem Urteil für diesen Spieltag in einem eigenen kurzen Absatz: Wer dürfte mehr Punkte holen, er oder seine Konkurrenten? Wäge dafür ab: sichere Ausfälle (wiegen am schwersten), fragliche Spieler (wiegen halb), die Spiele nach Siegchance und \"punkteSchnitt\" (Punkte je Spieltag bisher). Sprich die Lage klar aus, etwa \"Nach diesen Daten solltest du David an diesem Spieltag hinter dir lassen\" oder \"Pass auf: AlexG dürfte diesmal mehr holen als du\", und nenne in einem Halbsatz den Hauptgrund. Sprechen die Daten für keine Seite, sag das so. Es bleibt eine Einschätzung: keine Punktzahlen vorhersagen, kein \"sicher\" oder \"garantiert\".",
+  "- Schließe mit einem Urteil für diesen Spieltag in einem eigenen kurzen Absatz: Wer dürfte mehr Punkte holen, er oder seine Konkurrenten? Maßgeblich ist \"erwartetePunkte\": die aus den Daten gerechnete Erwartung für die Startelf (Punkteschnitt jedes Spielers, Wettquoten seines Spiels, Ausfälle und fragliche Spieler sind darin schon berücksichtigt). Nenne die Werte als \"etwa 1.040 Punkte\". Liegen zwei weniger als 50 Punkte auseinander, ist es offen. Fehlt der Wert, wäge selbst ab: sichere Ausfälle (wiegen am schwersten), fragliche Spieler (wiegen halb), die Spiele nach Siegchance und \"punkteSchnitt\" (Punkte je Spieltag bisher). Sprich die Lage klar aus, etwa \"Nach diesen Daten solltest du David an diesem Spieltag hinter dir lassen\" oder \"Pass auf: AlexG dürfte diesmal mehr holen als du\", und nenne in einem Halbsatz den Hauptgrund. Sprechen die Daten für keine Seite, sag das so. Es bleibt eine Einschätzung: keine Punktzahlen vorhersagen, kein \"sicher\" oder \"garantiert\".",
   "- Geldbeträge in Mio. mit einer Nachkommastelle (\"57,4 Mio.\"). Geschätzte Kontostände der anderen sind ungefähr: schreib \"rund\".",
   "Form: Deutsch, per Du, 6 bis 8 Sätze in drei oder vier kurzen Absätzen, nüchtern und konkret; das Urteil ist der letzte Absatz. Kein Markdown, keine Aufzählung, keine Überschrift, keine Anrede.",
 ].join("\n");
@@ -74,12 +74,13 @@ export function analysisPrompt(input: AnalysisInput): { system: string; user: st
   const money = (m: LeagueManager) => ({ kontoMio: millions(m.cash), kannBietenMio: millions(m.room) });
   const data = {
     spieltag: input.day,
-    du: me && { platz: me.place, punkte: me.seasonPoints, ...average(me), ...money(me), fehlen: input.mine?.out ?? [], fraglich: plain(input.mine?.doubtful ?? []), ...(input.mine?.matchups ? { spiele: games(input.mine.matchups) } : {}) },
+    du: me && { platz: me.place, punkte: me.seasonPoints, ...average(me), ...money(me), fehlen: input.mine?.out ?? [], fraglich: plain(input.mine?.doubtful ?? []), ...(input.mine?.matchups ? { spiele: games(input.mine.matchups) } : {}), ...(input.mine?.expected ? { erwartetePunkte: input.mine.expected } : {}) },
     konkurrenten: input.rivals.map((r) => {
       const m = byId.get(r.id);
       return {
         name: r.name, platz: r.place, punkteAbstand: r.gap, ...average(m), fehlen: r.out, fraglich: plain(r.doubtful),
         ...(r.matchups ? { spiele: { ...games(r.matchups), gegenDich: r.versus } } : {}),
+        ...(r.expected ? { erwartetePunkte: r.expected } : {}),
         ...(m ? { ...money(m), gebote: m.bids?.text, tipp: m.bids?.tip } : {}),
       };
     }),

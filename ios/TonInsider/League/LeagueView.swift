@@ -179,6 +179,10 @@ struct LeagueView: View {
                 }
                 .padding(.vertical, 14)
             }
+            if ((league.you.map { [$0] } ?? []) + rivals).contains(where: { ($0.expected ?? 0) > 0 }) {
+                Text("„Erwartet“ ist gerechnet, nicht geraten: der Punkteschnitt jedes Spielers, wenn er beginnt, verschoben um die Wettquoten seines Spiels (Sieg, zu null), fragliche Spieler halb, Ausfälle gar nicht. Ein einzelner Spieltag schwankt um einige hundert Punkte: Es zeigt, wohin die Daten zeigen, mehr nicht.")
+                    .font(.system(size: 13)).foregroundStyle(Color.tiMuted).padding(.top, 16)
+            }
         case .bids:
             rows(habits) { manager in
                 HStack(alignment: .top, spacing: 12) {

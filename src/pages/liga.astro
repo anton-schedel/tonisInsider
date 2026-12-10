@@ -31,6 +31,11 @@ const score = predictionScore(state().predictions ?? []);
     <section data-league-panel="rivals" role="tabpanel" hidden>
       <p data-league-far hidden class="mb-1 text-[15px] leading-snug text-pretty"></p>
       <ul class="divide-y divide-hairline" data-league-rivals-list></ul>
+      <p data-league-expected-note hidden class="mt-4 text-[13px] leading-[1.45] text-pretty text-muted">
+        „Erwartet“ ist gerechnet, nicht geraten: der Punkteschnitt jedes Spielers, wenn er beginnt, verschoben um die
+        Wettquoten seines Spiels (Sieg, zu null), fragliche Spieler halb, Ausfälle gar nicht. Ein einzelner Spieltag
+        schwankt um einige hundert Punkte: Es zeigt, wohin die Daten zeigen, mehr nicht.
+      </p>
     </section>
     {/* The habit in what each of the others pays (lib/leagueBids.ts). */}
     <section data-league-panel="bids" role="tabpanel" hidden>
@@ -192,6 +197,8 @@ const score = predictionScore(state().predictions ?? []);
     players(r.out.length === 1 ? "Fehlt" : "Fehlen", r.out);
     players("Fraglich", r.doubtful);
     if (!r.out.length && !r.doubtful.length) fact("Elf").textContent = r.looked ? "komplett" : "nicht zu sehen";
+    // About how many points the data expects of his eleven (lib/expectedPoints.ts).
+    if (r.expected) fact("Erwartet").textContent = `etwa ${r.expected.toLocaleString("de-DE")} Punkte`;
     // By the odds, against yours.
     if (r.matchups) fact("Spiele").textContent = matchupLine(r.matchups, r.versus).replace(/^Spiele: /, "").replace(/\.$/, "").replace(/ %/g, "\u00a0%");
     return li;
@@ -307,6 +314,7 @@ const score = predictionScore(state().predictions ?? []);
         // Your own games stand in your row; without one, here.
         far.textContent = [data.far, !data.you && data.matchups && matchupLine(data.matchups, undefined, true).replace(/ %/g, "\u00a0%")].filter(Boolean).join(" ");
         far.hidden = !far.textContent;
+        root.querySelector<HTMLElement>("[data-league-expected-note]")!.hidden = ![data.you, ...data.rivals].some((r) => r?.expected);
         const habits = data.managers.filter((m) => !m.me && m.active && m.bids);
         root.querySelector("[data-league-bids-list]")!.replaceChildren(...habits.map(bidRow));
         root.querySelector("[data-league-day]")!.textContent = data.day ? `Stand nach Spieltag ${data.day}. ` : "";

@@ -61,8 +61,10 @@ extension NetworkTests {
             #expect(score.surprises.map(\.name) == ["Guirassy"])
             let own: [PredictionScore.Own] = [.init(club: "koe", name: "El Mala"), .init(club: "bvb", name: "Bynoe-Gittens", id: 7), .init(club: "fcb", name: "Guirassy")]
             #expect(score.players?.filter { $0.isOwn(own) }.map(\.name) == ["Gittens", "S. El Mala"])
-            let rival = try JSONDecoder.site.decode(League.Rival.self, from: Data(#"{"id":"1","name":"A","gap":0,"out":[],"doubtful":[{"name":"Beier","reason":"nur Alternative","record":"Bisher: als Alternative 1 von 1 mal gespielt"}],"looked":11}"#.utf8))
+            let rival = try JSONDecoder.site.decode(League.Rival.self, from: Data(#"{"id":"1","name":"A","gap":0,"out":[],"doubtful":[{"name":"Beier","reason":"nur Alternative","record":"Bisher: als Alternative 1 von 1 mal gespielt"}],"looked":11,"expected":1040}"#.utf8))
             #expect(rival.doubtful[0].record == "Bisher: als Alternative 1 von 1 mal gespielt")
+            #expect(rival.facts.map(\.label) == ["Fraglich", "Erwartet"])
+            #expect(rival.facts.last?.text == "etwa 1.040 Punkte")
         }
 
         @Test func saysWhenARivalsElevenIsWhole() {

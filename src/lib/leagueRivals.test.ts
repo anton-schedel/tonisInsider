@@ -30,6 +30,14 @@ describe("rivalGaps", () => {
   const player = (name: string, average: number, fitness = 0): KbSquadPlayer => ({ id: name, name, teamId: "1", position: 3, average, fitness });
   const li = (status: StartStatus, statusLabel?: string) => ({ status, statusLabel }) as MyPlayer;
 
+  it("sums what the eleven is expected to get: a player in doubt half (plus a substitute's share), one who is out not at all", () => {
+    const players = [player("Out", 200, 8), ...["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"].map((n, i) => player(n, 100 - i))];
+    const squad = [li("start"), li("bench"), ...players.slice(2).map(() => li("start"))];
+    // 9 set players at 100, one in doubt (50 + 12.5), one out.
+    expect(rivalGaps(players, squad, players.map((p) => p.id), [], undefined, () => 100).expected).toBe(960);
+    expect(rivalGaps(players, squad, players.map((p) => p.id)).expected).toBeUndefined();
+  });
+
   it("gives a player in doubt his track record, where there is one", () => {
     const players = ["A", "B", "C", "D", "E", "F", "G"].map((n, i) => player(n, 100 - i));
     const squad = [li("alternative"), li("bench"), ...players.slice(2).map(() => li("start"))];

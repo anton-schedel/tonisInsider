@@ -94,6 +94,8 @@ struct League: Decodable, Equatable {
         /// How his eleven's games look, and against yours: "leichter", "schwerer" or "ähnlich".
         var matchups: League.Matchups?
         var versus: String?
+        /// About how many points the data expects of his eleven on the matchday, to the nearest ten.
+        var expected: Int?
 
         /// record: how LigaInsider's prediction did with him so far, where it came differently.
         struct Player: Decodable, Equatable { var name: String; var reason: String; var record: String? }
@@ -148,6 +150,9 @@ extension League.Rival {
         if !out.isEmpty { facts.append(Fact(label: out.count == 1 ? "Fehlt" : "Fehlen", players: out)) }
         if !doubtful.isEmpty { facts.append(Fact(label: "Fraglich", players: doubtful)) }
         if facts.isEmpty { facts.append(Fact(label: "Elf", text: looked > 0 ? "komplett" : "nicht zu sehen")) }
+        if let expected, expected > 0 {
+            facts.append(Fact(label: "Erwartet", text: "etwa \(expected.formatted(.number.locale(Locale(identifier: "de_DE")))) Punkte"))
+        }
         if let matchups {
             let line = matchups.line(versus: versus)
             facts.append(Fact(label: "Spiele", text: String(line.dropFirst("Spiele: ".count).dropLast())))
