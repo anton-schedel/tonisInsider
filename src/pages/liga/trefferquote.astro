@@ -1,0 +1,156 @@
+---
+import Base from "../../layouts/Base.astro";
+import Crest from "../../components/Crest.astro";
+import SectionHead from "../../components/SectionHead.astro";
+import { lineups, state } from "../../lib/data.ts";
+import { oneDecimal, predictionScore } from "../../lib/predictionScore.ts";
+
+// LigaInsider's predicted elevens as saved 90 minutes before each matchday's first kickoff, against who started.
+const score = predictionScore(state().predictions ?? []);
+const clubOf = new Map(lineups().map((l) => [l.club.slug, l.club]));
+const days = score.days.map((d) => d.matchday);
+const span = days.length > 1 ? `Spieltag ${Math.min(...days)} bis ${Math.max(...days)}` : `Spieltag ${days[0]}`;
+const ELEVEN = 11;
+/** How full each of the eleven dots is (0–1): 9,8 fills nine and four fifths of the tenth. */
+const dots = Array.from({ length: ELEVEN }, (_, i) => Math.max(0, Math.min(1, score.average - i)));
+const alt = score.alternatives;
+const share = (n: number) => `${Math.round((n / alt.named) * 100)} %`;
+const list = (names: string[]) => names.join(", ");
+const clubName = (slug: string) => clubOf.get(slug)?.name ?? slug;
+const times = (n: number) => `${n} mal`;
+// The players the prediction keeps getting wrong, in two lists.
+const notable = [
+  { title: "Erwartet, dann nicht dabei", players: score.missed.map((p) => ({ p, text: `${times(p.expected - p.started)} bei ${p.expected} Vorhersagen` })) },
+  { title: "Nicht erwartet, dann in der Startelf", players: score.surprises.map((p) => ({ p, text: times(p.surprise) })) },
+].filter((g) => g.players.length > 0);
+---
+{/* Part of Liga (seven taps on the build number): a browser without the key is sent to News. */}
+<Base title="Trefferquote" tab="liga" back={{ href: "/liga/", label: "Liga" }}>
+  <script is:inline>
+    try { if (localStorage.getItem("ti-premium") !== "1") location.replace("/"); } catch { location.replace("/"); }
+  </script>
+  {score.lineups.length === 0 ? (
+    <p class="empty-note">Noch kein Spieltag ausgewertet.</p>
+  ) : (
+    <>
+      {/* The whole answer in one line, and as an eleven: every dot a predicted starter, filled if he played. */}
+      <section class="mb-9">
+        <p class="text-[22px] leading-[1.25] font-bold tracking-[-0.02em] text-balance">
+          Von 11 Spielern, die LigaInsider in der Startelf erwartet, spielen im Schnitt <span class="tabular-nums">{oneDecimal(score.average)}</span> von Beginn an.
+        </p>
+        <div class="mt-5 flex gap-[6px]" role="img" aria-label={`${oneDecimal(score.average)} von 11`}>
+          {dots.map((fill) => (
+            <span class="aspect-square max-w-7 flex-1 rounded-full" style={`background:linear-gradient(to right, var(--fg) ${fill * 100}%, var(--surface) ${fill * 100}%)`}></span>
+          ))}
+        </div>
+        <p class="mt-5 text-[14px] leading-[1.45] text-pretty text-muted">
+          {score.lineups.length} Aufstellungen, {span}. Gewertet wird die Vorhersage, wie sie 90 Minuten vor dem ersten
+          Anpfiff des Spieltags stand: Danach sperrt Kickbase deine Aufstellung. In {score.perfect} von {score.lineups.length} Fällen
+          stimmten alle elf.
+        </p>
+      </section>
+
+      {alt.named > 0 && (
+        <section class="mb-9">
+          <SectionHead title="Wenn eine Alternative dabeisteht" class="mb-2" />
+          <dl class="divide-y divide-hairline text-[15px]">
+            {[
+              ["Erwarteter Spieler beginnt", alt.first],
+              ["Alternative beginnt", alt.alternative],
+              ["Keiner von beiden", alt.neither],
+            ].map(([label, n]) => (
+              <div class="flex items-baseline gap-4 py-2.5">
+                <dt class="min-w-0 flex-1">{label}</dt>
+                <dd class="text-muted tabular-nums">{n} von {alt.named}</dd>
+                <dd class="w-12 text-right font-semibold tabular-nums">{share(n as number)}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
+
+      {notable.length > 0 && (
+        <section class="mb-9">
+          <SectionHead title="Hier lag LigaInsider öfter daneben" class="mb-3" />
+          {notable.map((g) => (
+            <div class="mb-5 last:mb-0">
+              <h3 class="text-[14px] text-muted">{g.title}</h3>
+              <ul class="mt-1 divide-y divide-hairline">
+                {g.players.map(({ p, text }) => (
+                  <li class="flex items-baseline gap-3 py-2.5 text-[15px]" data-player data-slug={p.slug} data-id={p.id} data-name={p.name}>
+                    <span class="min-w-0 flex-1">
+                      <span class="font-semibold">{p.name}</span>
+                      <span data-own-mark hidden class="ml-1.5 inline-block rounded-full bg-fg px-2 py-px align-[1px] text-[11px] font-semibold text-bg">Dein Spieler</span>
+                      <span class="block text-[13px] text-muted">{clubName(p.slug)}</span>
+                    </span>
+                    <span class="shrink-0 text-muted tabular-nums">{text}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </section>
+      )}
+
+      <section class="mb-9">
+        <SectionHead title="Je Spieltag" class="mb-2" />
+        <ul class="divide-y divide-hairline text-[15px]">
+          {score.days.map((d) => (
+            <li class="flex items-baseline gap-4 py-2.5">
+              <span class="min-w-0 flex-1">{d.matchday}. Spieltag</span>
+              <span class="text-muted tabular-nums">{d.lineups} Aufstellungen</span>
+              <span class="w-12 text-right font-semibold tabular-nums">{oneDecimal(d.average)}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {/* Best predicted first; opened, each matchday with who was missing and who played instead. */}
+      <section>
+        <SectionHead title="Je Verein" class="mb-1">von 11</SectionHead>
+        <ul class="divide-y divide-hairline">
+          {score.clubs.map((c) => {
+            const club = clubOf.get(c.slug);
+            return (
+              <li>
+                <details class="py-3">
+                  <summary class="press flex cursor-pointer list-none items-center gap-3 [&::-webkit-details-marker]:hidden">
+                    <Crest src={club?.crest} name={club?.name ?? c.slug} size={28} />
+                    <span class="min-w-0 flex-1 truncate text-[16px] font-semibold">{club?.name ?? c.slug}</span>
+                    <span class="shrink-0 text-[13px] text-muted tabular-nums">{[...c.lineups].reverse().map((l) => l.hits).join(" · ")}</span>
+                    <span class="w-10 shrink-0 text-right text-[16px] font-semibold tabular-nums">{oneDecimal(c.average)}</span>
+                  </summary>
+                  <ul class="mt-3 ml-10 space-y-2.5 text-[14px] leading-snug">
+                    {c.lineups.map((l) => (
+                      <li>
+                        <span class="text-muted">{l.matchday}. Spieltag{l.opponent && `, ${l.opponent}`}: </span>
+                        {l.hits === ELEVEN ? "alle elf richtig." : (
+                          <>{l.hits} von 11. Nicht dabei: {list(l.missed)}. Dafür: {list(l.instead)}.</>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+    </>
+  )}
+</Base>
+
+<script>
+  import { isOwn, type OwnPlayer } from "../../lib/predictionScore.ts";
+
+  /** Marks your own players in the lists (your squad as Liga last read it). */
+  function mark() {
+    let own: OwnPlayer[] = [];
+    try { own = JSON.parse(sessionStorage.getItem("ti-liga-own") ?? "[]") as OwnPlayer[]; } catch {}
+    for (const li of document.querySelectorAll<HTMLElement>("[data-player]")) {
+      const mine = isOwn({ slug: li.dataset.slug!, id: li.dataset.id ? Number(li.dataset.id) : undefined, name: li.dataset.name! }, own);
+      li.querySelector<HTMLElement>("[data-own-mark]")!.hidden = !mine;
+    }
+  }
+  document.addEventListener("astro:page-load", mark);
+</script>

@@ -19,9 +19,12 @@ describe("analysisPrompt", () => {
       mine: { out: [], doubtful: [{ name: "Anton", reason: "fraglich" }] },
     });
     expect(system).toContain("keine Namen, Zahlen oder Gründe");
+    // It ends with a verdict for the matchday, as an estimate.
+    expect(system).toContain("Schließe mit einem Urteil für diesen Spieltag");
+    expect(system).toContain("keine Punktzahlen vorhersagen");
     expect(JSON.parse(user)).toEqual({
       spieltag: 13,
-      du: { platz: 2, punkte: 12832, kontoMio: -2.2, kannBietenMio: 93, fehlen: [], fraglich: [{ name: "Anton", reason: "fraglich" }] },
+      du: { platz: 2, punkte: 12832, punkteSchnitt: 1069, kontoMio: -2.2, kannBietenMio: 93, fehlen: [], fraglich: [{ name: "Anton", reason: "fraglich" }] },
       konkurrenten: [{ name: "David", platz: 3, punkteAbstand: -430, fehlen: [{ name: "Minjae", reason: "verletzt" }], fraglich: [], kontoMio: -2.4, kannBietenMio: 77, gebote: "Glatte Gebote.", tipp: "Ein paar Euro mehr." }],
       ausserReichweite: "Kev auf Platz 1 ist 1.677 Punkte weg.",
       andereBieter: [{ name: "Paule", kontoMio: 1, kannBietenMio: 105 }],

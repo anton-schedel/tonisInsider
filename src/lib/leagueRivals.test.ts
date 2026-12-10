@@ -30,6 +30,16 @@ describe("rivalGaps", () => {
   const player = (name: string, average: number, fitness = 0): KbSquadPlayer => ({ id: name, name, teamId: "1", position: 3, average, fitness });
   const li = (status: StartStatus, statusLabel?: string) => ({ status, statusLabel }) as MyPlayer;
 
+  it("gives a player in doubt his track record, where there is one", () => {
+    const players = ["A", "B", "C", "D", "E", "F", "G"].map((n, i) => player(n, 100 - i));
+    const squad = [li("alternative"), li("bench"), ...players.slice(2).map(() => li("start"))];
+    const gaps = rivalGaps(players, squad, players.map((p) => p.id), [], (p) => (p === squad[0] ? "Bisher: als Alternative 2 von 2 mal gespielt" : undefined));
+    expect(gaps.doubtful).toEqual([
+      { name: "A", reason: "nur Alternative", record: "Bisher: als Alternative 2 von 2 mal gespielt" },
+      { name: "B", reason: "nicht in der erwarteten Startelf" },
+    ]);
+  });
+
   it("names who of his eleven is out or in doubt, the best first", () => {
     const players = [player("Fit", 150), player("Kane", 200, 1), player("Bank", 120), player("Frage", 90), player("Knock", 80, 2), player("Reserve", 300, 1), player("A", 10), player("B", 10)];
     const squad = [li("start"), li("start"), li("bench"), li("doubtful", "Muskelprobleme"), li("start"), li("bench"), li("start"), li("start")];

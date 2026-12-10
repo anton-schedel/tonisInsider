@@ -29,6 +29,8 @@ struct LeagueView: View {
     @State private var open: Set<String> = []
     /// Which of the outlook and the three lists is shown; none picked yet: the first there is.
     @State private var list: Panel?
+    /// How good LigaInsider's predicted elevens have been: the link above "Liga ausblenden", once it is read.
+    @State private var score: PredictionScore?
     @AppStorage(SettingsView.premiumKey) private var premium = false
     @Environment(\.dismiss) private var dismiss
 
@@ -62,6 +64,7 @@ struct LeagueView: View {
         .toolbar(.visible, for: .navigationBar)
         .refreshable { await model.load() }
         .task { await model.load() }
+        .task { score = try? await API.shared.get("data/prediction-score.json") }
         .onChange(of: account.kickbase) { _, _ in Task { await model.accountChanged() } }
     }
 
@@ -101,7 +104,7 @@ struct LeagueView: View {
         let panels = Panel.allCases.filter { panel in
             switch panel {
             case .outlook: true
-            case .rivals: !rivals.isEmpty
+            case .rivals: !rivals.isEmpty || league.you != nil
             case .bids: !habits.isEmpty
             case .money: true
             }
@@ -144,16 +147,17 @@ struct LeagueView: View {
                 .accessibilityLabel("Der Ausblick wird geschrieben.")
             }
         case .rivals:
-            let intro = [league.far, league.matchups?.line(mine: true)].compactMap { $0 }.joined(separator: " ")
+            // Your own games stand in your row; without one, here.
+            let intro = [league.far, league.you == nil ? league.matchups?.line(mine: true) : nil].compactMap { $0 }.joined(separator: " ")
             if !intro.isEmpty { Text(intro).font(.system(size: 15)).padding(.bottom, 4) }
-            rows(rivals) { rival in
+            rows((league.you.map { [$0] } ?? []) + rivals) { rival in
                 HStack(alignment: .top, spacing: 12) {
                     Avatar(url: siteURL(rival.picture), name: rival.name, size: 40)
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(alignment: .firstTextBaseline, spacing: 12) {
                             Text(rival.name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
                             Spacer(minLength: 0)
-                            Text(rival.gapText).font(.system(size: 13)).foregroundStyle(Color.tiMuted).monospacedDigit()
+                            Text(rival.id == league.you?.id ? "Du" : rival.gapText).font(.system(size: 13)).foregroundStyle(Color.tiMuted).monospacedDigit()
                         }
                         Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 4) {
                             ForEach(rival.facts) { fact in
@@ -162,6 +166,7 @@ struct LeagueView: View {
                                     VStack(alignment: .leading, spacing: 2) {
                                         ForEach(fact.players, id: \.name) { player in
                                             Text("\(player.name)\(Text(", \(player.reason)").foregroundStyle(Color.tiMuted))")
+                                            if let record = player.record { Text(record).font(.system(size: 13)).foregroundStyle(Color.tiMuted) }
                                         }
                                         if let text = fact.text { Text(text) }
                                     }
@@ -204,6 +209,8 @@ struct LeagueView: View {
             Text("\(league.day.flatMap { $0 > 0 ? "Stand nach Spieltag \($0). " : nil } ?? "")Der Balken zeigt, wie viel jeder noch bieten kann. Dein Kontostand kommt von Kickbase. Die der anderen sind gerechnet: das Startgeld, alle Transfers, 1.000 pro Punkt und die Prämien für Erfolge. Nur den Tagesbonus zeigt Kickbase nicht: Er ist so angesetzt, wie du ihn abholst. Rechne mit 1 bis 2 Mio. Abweichung. Ins Minus lässt Kickbase bis zu 33 % des Teamwerts.")
                 .font(.system(size: 13)).foregroundStyle(Color.tiMuted).padding(.top, 20)
         }
+        // How good LigaInsider's predictions have been, as the lists' last row; then, apart, the way out.
+        if let score, score.lineups > 0 { PredictionScoreLink(score: score, own: league.own ?? []).padding(.top, 32) }
         hide
     }
 
@@ -218,7 +225,7 @@ struct LeagueView: View {
             Text("Tippst du in den Einstellungen sieben Mal auf die Build-Nummer, ist sie wieder da.")
                 .font(.system(size: 13)).foregroundStyle(Color.tiMuted).multilineTextAlignment(.center)
         }
-        .padding(.top, 40)
+        .padding(.top, 48)
     }
 
     /// Rows with a hairline between them.

@@ -4,7 +4,8 @@
 import type { KbSquadPlayer } from "./kickbase.ts";
 import type { MyPlayer } from "./match.ts";
 
-export type RivalPlayer = { name: string; reason: string };
+/** record: how LigaInsider's prediction did with him so far, where it came differently (lib/predictionScore.ts playerRecord). */
+export type RivalPlayer = { name: string; reason: string; record?: string };
 /**
  * How an eleven's games look by the bookmakers: the average chance that a player's club wins, how many play for a
  * favourite, and of how many players a game with odds was found.
@@ -75,23 +76,30 @@ const FITNESS: Record<number, string> = { 1: "verletzt", 4: "im Aufbautraining",
  * in the same order as `players`; lineup: the Kickbase ids of his eleven, where known; win: the chance that each
  * player's club wins its next game (percent), where there are odds.
  */
-export function rivalGaps(players: KbSquadPlayer[], squad: MyPlayer[], lineup: string[] | undefined, win: (number | undefined)[] = []): Pick<Rival, "out" | "doubtful" | "looked" | "matchups"> {
+export function rivalGaps(players: KbSquadPlayer[], squad: MyPlayer[], lineup: string[] | undefined, win: (number | undefined)[] = [],
+  recordOf: (p: MyPlayer) => string | undefined = () => undefined): Pick<Rival, "out" | "doubtful" | "looked" | "matchups"> {
   const rows = players.map((p, i) => ({ p, li: squad[i], win: win[i] }));
   const fielded = lineup?.length ? rows.filter((r) => lineup.includes(r.p.id)) : [];
   const key = (fielded.length >= 7 ? fielded : [...rows].sort((a, b) => b.p.average - a.p.average).slice(0, KEY_PLAYERS))
     .sort((a, b) => b.p.average - a.p.average);
-  const out: RivalPlayer[] = [], doubtful: RivalPlayer[] = [];
+  const out: RivalPlayer[] = [], raw: { player: RivalPlayer; li?: MyPlayer }[] = [];
+  const doubtful = { push: (player: RivalPlayer, li?: MyPlayer) => raw.push({ player, li }) };
   for (const { p, li } of key) {
     const gone = FITNESS[p.fitness] ?? (p.fitness > 2 ? "fällt aus" : undefined);
     if (gone) out.push({ name: p.name, reason: gone });
-    else if (p.fitness === 2 || li?.status === "doubtful") doubtful.push({ name: p.name, reason: li?.statusLabel?.trim() || (p.fitness === 2 ? "angeschlagen" : "fraglich") });
+    else if (p.fitness === 2 || li?.status === "doubtful") doubtful.push({ name: p.name, reason: li?.statusLabel?.trim() || (p.fitness === 2 ? "angeschlagen" : "fraglich") }, li);
     // Not predicted to start is a doubt, not an absence (he may be rotated, or spelled differently there).
-    else if (li?.status === "bench") doubtful.push({ name: p.name, reason: "nicht in der erwarteten Startelf" });
-    else if (li?.status === "alternative") doubtful.push({ name: p.name, reason: "nur Alternative" });
+    else if (li?.status === "bench") doubtful.push({ name: p.name, reason: "nicht in der erwarteten Startelf" }, li);
+    else if (li?.status === "alternative") doubtful.push({ name: p.name, reason: "nur Alternative" }, li);
   }
   const chances = key.flatMap((r) => (r.win === undefined ? [] : [r.win]));
   const matchups = chances.length >= 7
     ? { win: Math.round(chances.reduce((s, c) => s + c, 0) / chances.length), favourites: chances.filter((c) => c >= FAVOURITE).length, players: chances.length }
     : undefined;
-  return { out, doubtful, looked: key.length, ...(matchups ? { matchups } : {}) };
+  // Where he is in doubt, how the prediction did with him so far says which way it tends to go.
+  const withRecord = raw.map(({ player, li }) => {
+    const record = li && recordOf(li);
+    return record ? { ...player, record } : player;
+  });
+  return { out, doubtful: withRecord, looked: key.length, ...(matchups ? { matchups } : {}) };
 }

@@ -45,6 +45,26 @@ extension NetworkTests {
             #expect(League(done: true).wait().title == "Noch kein Ausblick")
         }
 
+        @Test func readsHowGoodThePredictionsWere() throws {
+            let json = #"{"lineups":2,"average":9.8,"perfect":1,"days":[{"matchday":12,"lineups":1,"average":9},{"matchday":11,"lineups":1,"average":11}],"alternatives":{"named":4,"first":3,"alternative":1,"neither":0},"players":[{"slug":"bvb","id":7,"name":"Gittens","club":"Borussia Dortmund","expected":3,"started":1,"surprise":0,"doubted":2,"doubtedStarted":1,"backup":0,"backupStarted":0},{"slug":"koe","id":9,"name":"S. El Mala","club":"1. FC Köln","expected":4,"started":4,"surprise":0,"doubted":0,"doubtedStarted":0,"backup":0,"backupStarted":0},{"slug":"bvb","name":"Guirassy","club":"Borussia Dortmund","expected":0,"started":0,"surprise":2,"doubted":0,"doubtedStarted":0,"backup":1,"backupStarted":1}],"clubs":[{"slug":"bvb","name":"Borussia Dortmund","average":10,"lineups":[{"matchday":12,"opponent":"FC Augsburg","hits":9,"missed":["Sabitzer","Gittens"],"instead":["Beier","Guirassy"]},{"matchday":11,"hits":11,"missed":[],"instead":[]}]}]}"#
+            let score = try JSONDecoder.site.decode(PredictionScore.self, from: Data(json.utf8))
+            #expect(score.summary == "Im Schnitt 9,8 von 11 richtig, 2 ausgewertet")
+            #expect(score.span == "Spieltag 11 bis 12")
+            #expect(score.dots.prefix(9).allSatisfy { $0 == 1 })
+            #expect(abs(score.dots[9] - 0.8) < 0.0001 && score.dots[10] == 0)
+            let club = try #require(score.clubs.first)
+            #expect(club.run == "11 · 9")
+            #expect(club.lineups[0].head == "12. Spieltag, FC Augsburg: ")
+            #expect(club.lineups[0].result == "9 von 11. Nicht dabei: Sabitzer, Gittens. Dafür: Beier, Guirassy.")
+            #expect(club.lineups[1].result == "alle elf richtig.")
+            #expect(score.missed.map(\.name) == ["Gittens"])
+            #expect(score.surprises.map(\.name) == ["Guirassy"])
+            let own: [PredictionScore.Own] = [.init(club: "koe", name: "El Mala"), .init(club: "bvb", name: "Bynoe-Gittens", id: 7), .init(club: "fcb", name: "Guirassy")]
+            #expect(score.players?.filter { $0.isOwn(own) }.map(\.name) == ["Gittens", "S. El Mala"])
+            let rival = try JSONDecoder.site.decode(League.Rival.self, from: Data(#"{"id":"1","name":"A","gap":0,"out":[],"doubtful":[{"name":"Beier","reason":"nur Alternative","record":"Bisher: als Alternative 1 von 1 mal gespielt"}],"looked":11}"#.utf8))
+            #expect(rival.doubtful[0].record == "Bisher: als Alternative 1 von 1 mal gespielt")
+        }
+
         @Test func saysWhenARivalsElevenIsWhole() {
             var rival = League.Rival(id: "1", name: "A", gap: 12, out: [], doubtful: [.init(name: "Bah", reason: "nur Alternative")], looked: 11)
             #expect(rival.gapText == "12 Pkt. vor dir")

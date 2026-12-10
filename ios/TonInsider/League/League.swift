@@ -22,6 +22,10 @@ struct League: Decodable, Equatable {
     /// When the shown outlook was written; while there is none, when the next one comes (if that is known).
     var analysisAt: Date?
     var analysisFrom: Date?
+    /// Your own squad, for marking your players on the accuracy page.
+    var own: [PredictionScore.Own]?
+    /// Your own eleven, shown above your rivals'.
+    var you: Rival?
 
     /// The average chance that a player's club wins, how many play for a favourite, of how many players.
     struct Matchups: Decodable, Equatable {
@@ -91,7 +95,8 @@ struct League: Decodable, Equatable {
         var matchups: League.Matchups?
         var versus: String?
 
-        struct Player: Decodable, Equatable { var name: String; var reason: String }
+        /// record: how LigaInsider's prediction did with him so far, where it came differently.
+        struct Player: Decodable, Equatable { var name: String; var reason: String; var record: String? }
     }
 }
 

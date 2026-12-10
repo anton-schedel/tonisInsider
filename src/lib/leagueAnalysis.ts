@@ -51,13 +51,16 @@ const SYSTEM = [
   "- \"ausserReichweite\" nennt den Manager direkt vor ihm, wenn der Rückstand für einen Spieltag zu groß ist. Das bleibt sein Ziel: höchstens ein Halbsatz, dass dieser Rückstand nicht an einem Spieltag aufzuholen ist. Nie \"keine Gefahr\".",
   "- \"spiele\" beschreibt die Gegner am Spieltag nach Wettquoten: \"siegchance\" ist die durchschnittliche Siegchance der Vereine seiner Startelf-Spieler in Prozent, \"beiFavoriten\" wie viele davon bei einem Favoriten spielen; \"gegenDich\" sagt, ob die Spiele des Konkurrenten leichter, schwerer oder ähnlich sind wie seine. Nenne in einem Satz, wer die leichteren Spiele hat, wenn es einen Unterschied gibt.",
   "- Eine Elf ist nur dann \"komplett\" oder \"nicht geschwächt\", wenn bei ihr \"fehlen\" und \"fraglich\" beide leer sind. Stehen Spieler unter \"fraglich\", nenne sie beim Namen mit ihrem Grund; fasse sie nie zu \"nicht geschwächt\" oder \"nur fragliche Kandidaten\" zusammen.",
-  "- Sag zuerst, bei welchem Konkurrenten die Elf geschwächt ist. \"fehlen\" sind sichere Ausfälle; \"fraglich\" ist offen (auch \"nicht in der erwarteten Startelf\" heißt nur: nicht eingeplant) und darf nie als Ausfall dargestellt werden. Keine Vorhersage, wie sich der Abstand entwickelt.",
+  "- Sag zuerst, bei welchem Konkurrenten die Elf geschwächt ist. \"fehlen\" sind sichere Ausfälle; \"fraglich\" ist offen (auch \"nicht in der erwarteten Startelf\" heißt nur: nicht eingeplant) und darf nie als Ausfall dargestellt werden.",
   "- Dann der Transfermarkt: wer mehr bieten kann als er, wer kaum noch, und wie man die Konkurrenten überbietet (\"gebote\" beschreibt ihre Gewohnheit, \"tipp\" was dagegen hilft).",
-  "- Zum Schluss, was er selbst tun muss: ist sein Kontostand negativ, muss er bis zum Anpfiff ins Plus, sonst gibt es keine Punkte; fehlen ihm selbst Spieler, nenne sie.",
+  "- Danach, was er selbst tun muss: ist sein Kontostand negativ, muss er bis zum Anpfiff ins Plus, sonst gibt es keine Punkte; fehlen ihm selbst Spieler, nenne sie.",
+  "- Schließe mit einem Urteil für diesen Spieltag in einem eigenen kurzen Absatz: Wer dürfte mehr Punkte holen, er oder seine Konkurrenten? Wäge dafür ab: sichere Ausfälle (wiegen am schwersten), fragliche Spieler (wiegen halb), die Spiele nach Siegchance und \"punkteSchnitt\" (Punkte je Spieltag bisher). Sprich die Lage klar aus, etwa \"Nach diesen Daten solltest du David an diesem Spieltag hinter dir lassen\" oder \"Pass auf: AlexG dürfte diesmal mehr holen als du\", und nenne in einem Halbsatz den Hauptgrund. Sprechen die Daten für keine Seite, sag das so. Es bleibt eine Einschätzung: keine Punktzahlen vorhersagen, kein \"sicher\" oder \"garantiert\".",
   "- Geldbeträge in Mio. mit einer Nachkommastelle (\"57,4 Mio.\"). Geschätzte Kontostände der anderen sind ungefähr: schreib \"rund\".",
-  "Form: Deutsch, per Du, 5 bis 7 Sätze in zwei oder drei kurzen Absätzen, nüchtern und konkret. Kein Markdown, keine Aufzählung, keine Überschrift, keine Anrede, kein Fazit.",
+  "Form: Deutsch, per Du, 6 bis 8 Sätze in drei oder vier kurzen Absätzen, nüchtern und konkret; das Urteil ist der letzte Absatz. Kein Markdown, keine Aufzählung, keine Überschrift, keine Anrede.",
 ].join("\n");
 
+/** Name and reason only: the model gets no track records. */
+const plain = (players: Rival["doubtful"]) => players.map(({ name, reason }) => ({ name, reason }));
 const millions = (n: number) => Math.round(n / 100_000) / 10;
 const games = (m: NonNullable<Rival["matchups"]>) => ({ siegchance: m.win, beiFavoriten: m.favourites, spieler: m.players });
 
@@ -65,14 +68,17 @@ const games = (m: NonNullable<Rival["matchups"]>) => ({ siegchance: m.win, beiFa
 export function analysisPrompt(input: AnalysisInput): { system: string; user: string } {
   const me = input.managers.find((m) => m.me);
   const byId = new Map(input.managers.map((m) => [m.id, m]));
+  // Points per matchday so far (the matchdays before the one that comes next).
+  const average = (m: LeagueManager | undefined) =>
+    m?.seasonPoints !== undefined && input.day > 1 ? { punkteSchnitt: Math.round(m.seasonPoints / (input.day - 1)) } : {};
   const money = (m: LeagueManager) => ({ kontoMio: millions(m.cash), kannBietenMio: millions(m.room) });
   const data = {
     spieltag: input.day,
-    du: me && { platz: me.place, punkte: me.seasonPoints, ...money(me), fehlen: input.mine?.out ?? [], fraglich: input.mine?.doubtful ?? [], ...(input.mine?.matchups ? { spiele: games(input.mine.matchups) } : {}) },
+    du: me && { platz: me.place, punkte: me.seasonPoints, ...average(me), ...money(me), fehlen: input.mine?.out ?? [], fraglich: plain(input.mine?.doubtful ?? []), ...(input.mine?.matchups ? { spiele: games(input.mine.matchups) } : {}) },
     konkurrenten: input.rivals.map((r) => {
       const m = byId.get(r.id);
       return {
-        name: r.name, platz: r.place, punkteAbstand: r.gap, fehlen: r.out, fraglich: r.doubtful,
+        name: r.name, platz: r.place, punkteAbstand: r.gap, ...average(m), fehlen: r.out, fraglich: plain(r.doubtful),
         ...(r.matchups ? { spiele: { ...games(r.matchups), gegenDich: r.versus } } : {}),
         ...(m ? { ...money(m), gebote: m.bids?.text, tipp: m.bids?.tip } : {}),
       };

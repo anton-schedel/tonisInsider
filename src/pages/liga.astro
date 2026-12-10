@@ -1,6 +1,9 @@
 ---
 import Base from "../layouts/Base.astro";
-import SectionHead from "../components/SectionHead.astro";
+import { state } from "../lib/data.ts";
+import { oneDecimal, predictionScore } from "../lib/predictionScore.ts";
+// How good LigaInsider's predicted elevens have been so far (liga/trefferquote.astro).
+const score = predictionScore(state().predictions ?? []);
 ---
 {/* The unlocked tab (Einstellungen: seven taps on the build number); a browser without the key is sent to News. */}
 <Base title="Liga" tab="liga">
@@ -64,8 +67,17 @@ import SectionHead from "../components/SectionHead.astro";
         {!s.href && s.label && <button type="button" data-league-retry class="press mt-6 inline-flex h-11 items-center rounded-full bg-surface px-6 text-[15px] font-semibold">{s.label}</button>}
       </div>
     ))}
+    {score.lineups.length > 0 && (
+      <a data-league-score hidden href="/liga/trefferquote/" class="press mt-8 flex items-center gap-3 border-y border-hairline py-3.5">
+        <span class="min-w-0 flex-1">
+          <span class="block text-[15px] font-semibold">Wie gut sind LigaInsiders Aufstellungen?</span>
+          <span class="mt-0.5 block text-[13px] text-muted">Im Schnitt {oneDecimal(score.average)} von 11 richtig, {score.lineups.length} ausgewertet</span>
+        </span>
+        <svg viewBox="0 0 24 24" class="size-4 shrink-0 text-muted" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+      </a>
+    )}
     {/* Liga goes away again; the build number in Einstellungen brings it back. */}
-    <div data-league-hide hidden class="mt-10">
+    <div data-league-hide hidden class="mt-12">
       <button type="button" data-league-hide-button class="btn btn-quiet press w-full">Liga ausblenden</button>
       <p class="mt-2.5 text-center text-[13px] leading-[1.45] text-balance text-muted">Tippst du in den Einstellungen sieben Mal auf die Build-Nummer, ist sie wieder da.</p>
     </div>
@@ -79,7 +91,7 @@ import SectionHead from "../components/SectionHead.astro";
   import type { LeagueManager, LeagueView } from "../lib/leagueMoneyLoad.ts";
   import { matchupLine, type Matchups, type Rival, type RivalPlayer } from "../lib/leagueRivals.ts";
 
-  type Answer = ({ done: true; rivals: Rival[]; far?: string; matchups?: Matchups; analysis?: string[] | "pending"; analysisAt?: string; analysisFrom?: string } & LeagueView) | { done: false; progress: number };
+  type Answer = ({ done: true; rivals: Rival[]; far?: string; matchups?: Matchups; analysis?: string[] | "pending"; analysisAt?: string; analysisFrom?: string; own?: unknown[]; you?: Rival } & LeagueView) | { done: false; progress: number };
   /** While the outlook is being written: asked again this often, this far apart. */
   const ANALYSIS_TRIES = 8, ANALYSIS_WAIT_MS = 5000;
   /** A league not read before takes a few requests; more than this many means something is stuck. */
@@ -152,14 +164,15 @@ import SectionHead from "../components/SectionHead.astro";
     return li;
   }
 
-  function rivalRow(r: Rival): HTMLElement {
+  /** A rival's eleven; `you`: your own, above theirs. */
+  function rivalRow(r: Rival, you = false): HTMLElement {
     const li = h("li", "flex items-start gap-3 py-3.5");
     li.appendChild(avatar(r.name, r.picture));
     const text = li.appendChild(h("div", "min-w-0 flex-1"));
     const top = text.appendChild(h("div", "flex items-baseline gap-3"));
     top.appendChild(h("span", "min-w-0 flex-1 truncate text-[16px] leading-tight font-semibold", r.name));
     const gap = Math.abs(r.gap).toLocaleString("de-DE");
-    top.appendChild(h("span", "shrink-0 text-[13px] text-muted tabular-nums", r.gap === 0 ? "gleichauf" : `${gap} Pkt. ${r.gap > 0 ? "vor" : "hinter"} dir`));
+    top.appendChild(h("span", "shrink-0 text-[13px] text-muted tabular-nums", you ? "Du" : r.gap === 0 ? "gleichauf" : `${gap} Pkt. ${r.gap > 0 ? "vor" : "hinter"} dir`));
     // What his eleven is missing and how its games look, each under its own word.
     const facts = text.appendChild(h("dl", "mt-1.5 grid grid-cols-[4.25rem_1fr] gap-y-1 text-[14px] leading-snug"));
     const fact = (label: string) => {
@@ -172,6 +185,8 @@ import SectionHead from "../components/SectionHead.astro";
       for (const p of list) {
         const line = dd.appendChild(h("span", "block", p.name));
         line.appendChild(h("span", "text-muted", `, ${p.reason}`));
+        // How LigaInsider's prediction did with him so far, where it came differently.
+        if (p.record) dd.appendChild(h("span", "block text-[13px] text-muted", p.record));
       }
     };
     players(r.out.length === 1 ? "Fehlt" : "Fehlen", r.out);
@@ -224,7 +239,8 @@ import SectionHead from "../components/SectionHead.astro";
     // Nothing picked yet: the outlook where there is one, else the first list.
     let wanted: string | null = null;
     try { wanted = sessionStorage.getItem(TAB_KEY); } catch {}
-    pick(root, wanted ?? (analysis ? "outlook" : "rivals"));
+    const firstList = [...root.querySelectorAll<HTMLElement>("[data-league-tab]")].find((t) => !t.hidden && t.dataset.leagueTab !== "outlook");
+    pick(root, wanted ?? (analysis ? "outlook" : firstList?.dataset.leagueTab));
   }
 
   /** Shows one of the lists; `wanted` falls back to the first that has something. */
@@ -251,7 +267,7 @@ import SectionHead from "../components/SectionHead.astro";
     const notes = root.querySelector<HTMLElement>("[data-league-notes]")!;
     const loading = root.querySelector<HTMLElement>("[data-league-loading]")!;
     const tabs = root.querySelector<HTMLElement>("[data-league-tabs]")!;
-    root.querySelector<HTMLElement>("[data-league-hide]")!.hidden = false;
+    for (const el of root.querySelectorAll<HTMLElement>("[data-league-hide], [data-league-score]")) el.hidden = false;
     /** A state's message alone, or (none) the lists' grey rows until they are there. */
     const show = (state?: string) => {
       for (const el of root.querySelectorAll<HTMLElement>("[data-league-state]")) el.hidden = el.dataset.leagueState !== state;
@@ -284,9 +300,12 @@ import SectionHead from "../components/SectionHead.astro";
         }
         progress.hidden = true;
         loading.hidden = true;
-        root.querySelector("[data-league-rivals-list]")!.replaceChildren(...data.rivals.map(rivalRow));
+        // Your own squad, for the accuracy page (liga/trefferquote.astro marks your players).
+        try { sessionStorage.setItem("ti-liga-own", JSON.stringify(data.own ?? [])); } catch {}
+        root.querySelector("[data-league-rivals-list]")!.replaceChildren(...(data.you ? [rivalRow(data.you, true)] : []), ...data.rivals.map((r) => rivalRow(r)));
         const far = root.querySelector<HTMLElement>("[data-league-far]")!;
-        far.textContent = [data.far, data.matchups && matchupLine(data.matchups, undefined, true).replace(/ %/g, "\u00a0%")].filter(Boolean).join(" ");
+        // Your own games stand in your row; without one, here.
+        far.textContent = [data.far, !data.you && data.matchups && matchupLine(data.matchups, undefined, true).replace(/ %/g, "\u00a0%")].filter(Boolean).join(" ");
         far.hidden = !far.textContent;
         const habits = data.managers.filter((m) => !m.me && m.active && m.bids);
         root.querySelector("[data-league-bids-list]")!.replaceChildren(...habits.map(bidRow));
@@ -296,7 +315,7 @@ import SectionHead from "../components/SectionHead.astro";
         const most = Math.max(0, ...data.managers.filter((m) => m.active).map((m) => m.room));
         list.replaceChildren(...data.managers.map((m) => row(m, most)));
         // A list with nothing in it has no place in the switch.
-        root.querySelector<HTMLElement>('[data-league-tab="rivals"]')!.hidden = data.rivals.length === 0;
+        root.querySelector<HTMLElement>('[data-league-tab="rivals"]')!.hidden = data.rivals.length === 0 && !data.you;
         root.querySelector<HTMLElement>('[data-league-tab="bids"]')!.hidden = habits.length === 0;
         tabs.hidden = false;
         drawAnalysis(root, data, false);

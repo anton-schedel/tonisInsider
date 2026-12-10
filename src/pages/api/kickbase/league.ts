@@ -9,6 +9,7 @@ import { loadSnapshot } from "../../../lib/snapshotServer.ts";
 import { askClaude } from "../../../lib/claude.ts";
 import { askModel, modelFromEnv } from "../../../lib/coachBots.ts";
 import { analysisPrompt, analysisText, outlookStep } from "../../../lib/leagueAnalysis.ts";
+import { isOwn, playerRecord, predictionScore } from "../../../lib/predictionScore.ts";
 import { advance, leagueView, STATE_VERSION, type LeagueState } from "../../../lib/leagueMoneyLoad.ts";
 import { loadKbHistory } from "../../../lib/kbHistoryServer.ts";
 import { KB_USER_ID_COOKIE, LEAGUE_COOKIE, relogin, TOKEN_COOKIE } from "../../../lib/session.ts";
@@ -69,14 +70,26 @@ export const GET: APIRoute = async ({ url, cookies, locals }) => {
       const chances = fixture && chancesFor(fixture, snapshot?.state.odds);
       return chances && (fixture.home === p.lineup ? chances.home : chances.away);
     };
+    // How LigaInsider's prediction did so far with a player in doubt (lib/predictionScore.ts).
+    const scored = predictionScore(snapshot?.state.predictions ?? []).players;
+    const recordOf = (p: MyPlayer) => {
+      const club = p.lineup?.club.slug ?? p.club?.slug;
+      const one = club && scored.find((s) => isOwn(s, [{ club, name: p.kickbase.name, ...(p.ligainsider ? { id: p.ligainsider.id } : {}) }]));
+      return one ? playerRecord(one) : undefined;
+    };
     /** A manager's eleven: what it is missing and how its games look. */
     const gapsOf = (id: string) => {
       const squad = squads[id];
       if (!squad) return undefined;
       const matched = matchSquad(squad, clubs);
-      return rivalGaps(squad, matched, step.ranking.managers.find((r) => r.id === id)?.lineup, matched.map(winOf));
+      return rivalGaps(squad, matched, step.ranking.managers.find((r) => r.id === id)?.lineup, matched.map(winOf), recordOf);
     };
     const mine = me && gapsOf(me.id);
+    // Your own squad, for marking your players on the accuracy page (lib/predictionScore.ts isOwn).
+    const own = me && squads[me.id] ? matchSquad(squads[me.id], clubs).flatMap((p) => {
+      const club = p.lineup?.club.slug ?? p.club?.slug;
+      return club ? [{ club, name: p.kickbase.name, ...(p.ligainsider ? { id: p.ligainsider.id } : {}) }] : [];
+    }) : [];
     const close = contenders(view.managers, view.day);
     const rivals: Rival[] = close.rivals.flatMap((m) => {
       const gaps = gapsOf(m.id);
@@ -116,7 +129,9 @@ export const GET: APIRoute = async ({ url, cookies, locals }) => {
         }).catch((err: Error) => console.error(`league analysis: ${err.message}`)));
       }
     }
-    return { done: true, ...view, rivals, ...(mine?.matchups ? { matchups: mine.matchups } : {}), ...(close.far ? { far: close.far } : {}), ...(analysis ? { analysis } : {}), ...(analysisAt ? { analysisAt } : {}), ...(analysisFrom ? { analysisFrom } : {}) };
+    // you: your own eleven, shown above your rivals'.
+    const you = me && mine ? { id: me.id, name: me.name, picture: me.picture, gap: 0, ...mine } : undefined;
+    return { done: true, ...view, rivals, own, ...(you ? { you } : {}), ...(mine?.matchups ? { matchups: mine.matchups } : {}), ...(close.far ? { far: close.far } : {}), ...(analysis ? { analysis } : {}), ...(analysisAt ? { analysisAt } : {}), ...(analysisFrom ? { analysisFrom } : {}) };
   };
   try {
     let token = cookies.get(TOKEN_COOKIE)?.value ?? (await relogin(cookies, env.CREDENTIALS_KEY, doLogin));
