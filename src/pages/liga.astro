@@ -11,14 +11,16 @@ const score = predictionScore(state().predictions ?? []);
   <section data-league-money>
     <p data-league-progress class="pb-2 text-[15px] text-muted" hidden></p>
     {/* The outlook and the three lists, one at a time. */}
-    <div data-league-tabs hidden role="tablist" aria-label="Ansicht" class="seg mb-5">
-      <button type="button" role="tab" data-league-tab="outlook">Ausblick</button>
-      <button type="button" role="tab" data-league-tab="rivals">Rivalen</button>
-      <button type="button" role="tab" data-league-tab="bids">Gebote</button>
-      <button type="button" role="tab" data-league-tab="money">Konten</button>
+    {/* The site's segmented control (global.css .seg): pick() sets how many there are (--n) and which is on (--i). */}
+    <div data-league-tabs hidden role="group" aria-label="Ansicht" class="seg mb-5">
+      <span class="seg-thumb" aria-hidden="true"></span>
+      <button type="button" class="press" data-league-tab="outlook">Ausblick</button>
+      <button type="button" class="press" data-league-tab="rivals">Rivalen</button>
+      <button type="button" class="press" data-league-tab="bids">Gebote</button>
+      <button type="button" class="press" data-league-tab="money">Konten</button>
     </div>
     {/* The written outlook (lib/leagueAnalysis.ts): there from the day before the matchday, with when it was written. */}
-    <section data-league-panel="outlook" role="tabpanel" hidden>
+    <section data-league-panel="outlook" hidden>
       <div data-league-analysis-text class="space-y-3 text-[16px] leading-[1.45] text-pretty"></div>
       <p data-league-analysis-at hidden class="mt-4 text-[13px] leading-[1.45] text-pretty text-muted"></p>
       {/* Before the matchday is near there is none: when it comes. */}
@@ -28,7 +30,7 @@ const score = predictionScore(state().predictions ?? []);
       </div>
     </section>
     {/* Who is in reach of you in the table and what their elevens are missing (lib/leagueRivals.ts). */}
-    <section data-league-panel="rivals" role="tabpanel" hidden>
+    <section data-league-panel="rivals" hidden>
       <p data-league-far hidden class="mb-1 text-[15px] leading-snug text-pretty"></p>
       <ul class="divide-y divide-hairline" data-league-rivals-list></ul>
       <p data-league-expected-note hidden class="mt-4 text-[13px] leading-[1.45] text-pretty text-muted">
@@ -39,10 +41,10 @@ const score = predictionScore(state().predictions ?? []);
       </p>
     </section>
     {/* The habit in what each of the others pays (lib/leagueBids.ts). */}
-    <section data-league-panel="bids" role="tabpanel" hidden>
+    <section data-league-panel="bids" hidden>
       <ul class="divide-y divide-hairline" data-league-bids-list></ul>
     </section>
-    <section data-league-panel="money" role="tabpanel" hidden>
+    <section data-league-panel="money" hidden>
       <div data-league-notes hidden class="mb-2 space-y-2 text-[15px] leading-snug text-pretty"></div>
       <ul class="divide-y divide-hairline" data-league-list></ul>
       <p class="mt-5 text-[13px] leading-[1.45] text-pretty text-muted">
@@ -262,9 +264,9 @@ const score = predictionScore(state().predictions ?? []);
     const tabs = [...root.querySelectorAll<HTMLElement>("[data-league-tab]")].filter((t) => !t.hidden);
     const on = tabs.find((t) => t.dataset.leagueTab === wanted) ?? tabs[0];
     const bar = root.querySelector<HTMLElement>("[data-league-tabs]")!;
-    bar.style.setProperty("--seg-n", String(tabs.length));
-    bar.style.setProperty("--seg-i", String(tabs.indexOf(on)));
-    for (const t of tabs) t.setAttribute("aria-selected", String(t === on));
+    bar.style.setProperty("--n", String(tabs.length));
+    bar.style.setProperty("--i", String(tabs.indexOf(on)));
+    for (const t of tabs) t.setAttribute("aria-pressed", String(t === on));
     for (const p of root.querySelectorAll<HTMLElement>("[data-league-panel]")) p.hidden = p.dataset.leaguePanel !== on?.dataset.leagueTab;
   }
 
