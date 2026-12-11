@@ -11,7 +11,7 @@ import { matchInsights } from "../src/lib/scorers.ts";
  * the predictions' reliability can be measured and an estimate of the matchday replayed with what was known then.
  */
 /** goal, scorer: the bookmakers' chance at that moment that he scores, and that he scores or assists, in percent. */
-export type PredictedPlayer = { id: number; name: string; doubtful?: true; alternative?: { id: number; name: string }; goal?: number; scorer?: number };
+export type PredictedPlayer = { id: number; name: string; doubtful?: true; alternative?: { id: number; name: string }; moreAlternatives?: { id: number; name: string }[]; goal?: number; scorer?: number };
 /**
  * What the bookmakers gave a club for its game at that moment, in percent: to win, draw and lose, and to keep a
  * clean sheet (its own chance and the opponent's). Kept so an estimate of the matchday's points can be replayed
@@ -80,6 +80,7 @@ export function snapshotPrediction(lineups: Lineup[], matchday: number, firstKic
         name: p.name,
         ...(p.status === "doubtful" ? { doubtful: true as const } : {}),
         ...(p.alternative ? { alternative: { id: p.alternative.id, name: p.alternative.name } } : {}),
+        ...(p.moreAlternatives?.length ? { moreAlternatives: p.moreAlternatives.map((a) => ({ id: a.id, name: a.name })) } : {}),
         ...chanceOf(p),
       })),
     };

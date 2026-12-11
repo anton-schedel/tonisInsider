@@ -43,7 +43,7 @@ struct PredictionScore: Decodable, Equatable {
                 guard o.club == slug else { return false }
                 if let id = o.id, id == ligainsider { return true }
                 let theirs = o.name.folded
-                return theirs == mine || mine.hasSuffix(" \(theirs)")
+                return theirs == mine || mine.hasSuffix(" \(theirs)") || theirs.hasSuffix(" \(mine)") || theirs.hasPrefix("\(mine) ")
             }
         }
     }
@@ -53,8 +53,8 @@ struct PredictionScore: Decodable, Equatable {
 
     /// From this many times on a player is named as one the prediction keeps getting wrong.
     static let notable = 2
-    var missed: [Player] { (players ?? []).filter { $0.missed >= Self.notable }.sorted { ($0.missed, $1.name) > ($1.missed, $0.name) } }
-    var surprises: [Player] { (players ?? []).filter { $0.surprise >= Self.notable }.sorted { ($0.surprise, $1.name) > ($1.surprise, $0.name) } }
+    var missed: [Player] { (players ?? []).filter { $0.missed >= Self.notable }.sorted { $0.missed != $1.missed ? $0.missed > $1.missed : $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
+    var surprises: [Player] { (players ?? []).filter { $0.surprise >= Self.notable }.sorted { $0.surprise != $1.surprise ? $0.surprise > $1.surprise : $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
 
     struct Day: Decodable, Equatable, Identifiable {
         var matchday: Int
@@ -100,7 +100,7 @@ struct PredictionScore: Decodable, Equatable {
 
     /// "9,8"
     static func decimal(_ value: Double) -> String {
-        value.formatted(.number.precision(.fractionLength(1)).locale(Locale(identifier: "de_DE")))
+        value.formatted(.number.precision(.fractionLength(1)).rounded(rule: .toNearestOrAwayFromZero).locale(Locale(identifier: "de_DE")))
     }
 
     var summary: String { "Im Schnitt \(Self.decimal(average)) von 11 richtig, \(lineups) ausgewertet" }
@@ -116,7 +116,9 @@ struct PredictionScore: Decodable, Equatable {
 private extension String {
     /// Lowercase without accents, ß as ss, only letters, digits and single spaces (src/lib/match.ts normalize).
     var folded: String {
-        let plain = folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "de_DE")).lowercased().replacing("ß", with: "ss")
+        var plain = folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "de_DE")).lowercased()
+        // Folding leaves these alone (src/lib/format.ts fold maps them the same way).
+        for (letter, plainer) in ["ß": "ss", "ø": "o", "æ": "ae", "œ": "oe", "ł": "l", "đ": "d", "ð": "d", "þ": "th", "ı": "i"] { plain = plain.replacing(letter, with: plainer) }
         return plain.split { !($0.isLetter || $0.isNumber) }.joined(separator: " ")
     }
 }

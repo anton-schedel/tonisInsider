@@ -1,4 +1,5 @@
 ---
+import { alternativesOf } from "../../scraper/types.ts";
 import type { Lineup, LineupPlayer, Ref } from "../../scraper/types.ts";
 import type { PlayerInsight } from "../lib/scorers.ts";
 import PitchFace from "./PitchFace.astro";
@@ -43,7 +44,7 @@ const dot = (p: LineupPlayer) => (p.status === "doubtful" ? "dot-yellow" : "dot-
             // Tap opens the player card; the ⇄ mark swaps to the alternative and back (handler in Base.astro).
             <div data-swap class="swap grid w-full">
               <button type="button" data-card={mainStatus(p, rowPosition(i, rows))} class="press swap-face flex flex-col items-center text-center">
-                <PitchFace photo={p.photo} name={p.name} note={`Alt: ${p.alternative.name}`} prediction>
+                <PitchFace photo={p.photo} name={p.name} note={`Alt: ${alternativesOf(p).map((a) => a.name).join(", ")}`} prediction>
                   {hasFreshNews(news(p.id)) && <NewsBadge />}
                   {confirmed ? <span class="s11-badge" title="Startelf bestätigt">S11</span> : <span class:list={["start-dot", dot(p)]} title={p.statusLabel ?? "Gesetzt"}></span>}
                   <span class="swap-hint" data-swap-hint role="button" aria-label={`${p.alternative.name} zeigen`}>⇄</span>
@@ -80,7 +81,7 @@ const dot = (p: LineupPlayer) => (p.status === "doubtful" ? "dot-yellow" : "dot-
         <span class="legend-item"><i class="legend-dot dot-yellow"></i>Fraglich</span>
       </>
     )}
-    {lineup.lines.flat().some((p) => hasFreshNews(news(p.id)) || (!!p.alternative && hasFreshNews(news(p.alternative.id)))) && (
+    {lineup.lines.flat().some((p) => hasFreshNews(news(p.id)) || alternativesOf(p).some((a) => hasFreshNews(news(a.id)))) && (
       <span class="legend-item"><NewsBadge class="is-inline" />Neue News</span>
     )}
     <span>Tippen für Prognose</span>

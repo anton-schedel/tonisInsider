@@ -63,13 +63,28 @@ export type RatedSpot = { player: RatedPlayer; sub?: RatedPlayer; minute?: numbe
 /** One team's grades in a match report: average grade and the XI line by line, goalkeeper first. */
 export type TeamRatings = { team: string; crestUrl?: string; crest?: string; average?: number; lines: RatedSpot[][] };
 
+export type LineupAlternative = Ref & { photo?: string; photoUrl?: string };
 export type LineupPlayer = Ref & {
   photo?: string;
   photoUrl?: string;
   status: "set" | "doubtful";
   statusLabel?: string;
-  alternative?: Ref & { photo?: string; photoUrl?: string };
+  /** The first alternative LigaInsider names for the spot. */
+  alternative?: LineupAlternative;
+  /** Every further one: LigaInsider names up to three for one spot. Read them all with `alternativesOf`. */
+  moreAlternatives?: LineupAlternative[];
 };
+
+/** Everyone LigaInsider names as an alternative for a spot, in its order. */
+export function alternativesOf<A>(p: { alternative?: A; moreAlternatives?: A[] }): A[] {
+  return p.alternative ? [p.alternative, ...(p.moreAlternatives ?? [])] : [];
+}
+
+/** "Moffi", "Moffi oder Daka", "Zeitler, Vidović oder Ulrich": a spot's alternatives by name. */
+export function alternativeNames(p: { alternative?: { name: string }; moreAlternatives?: { name: string }[] }): string {
+  const names = alternativesOf(p).map((a) => a.name);
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} oder ${names[names.length - 1]}` : names[0] ?? "";
+}
 
 export type Lineup = {
   club: Ref & { crest?: string };

@@ -157,7 +157,7 @@ struct LineupPitch: View {
         var items: [PitchLegend.Item] = confirmed
             ? [.init("Startelf bestätigt", mark: .s11)]
             : [.init("Gesetzt", mark: .dot(.green)), .init("Fraglich", mark: .dot(.yellow))]
-        let anyNews = lineup.lines.joined().contains { fresh.contains($0.id) || ($0.alternative.map { fresh.contains($0.id) } ?? false) }
+        let anyNews = lineup.lines.joined().contains { fresh.contains($0.id) || $0.alternatives.contains { fresh.contains($0.id) } }
         if anyNews { items.append(.init("Neue News", mark: .news)) }
         items.append(.init("Tippen für Prognose"))
         return items
@@ -221,7 +221,7 @@ struct LineupPitch: View {
             let main = PlayerRef(id: player.id, slug: player.slug, name: player.name, photo: player.photo)
             let shown = showAlternative ? player.alternative ?? main : main
             let note: String? = showAlternative ? "statt \(player.name)"
-                : player.status == .doubtful ? (player.statusLabel ?? "Fraglich") : player.alternative.map { "Alt: \($0.name)" }
+                : player.status == .doubtful ? (player.statusLabel ?? "Fraglich") : (player.alternative == nil ? nil : "Alt: \(player.alternatives.map(\.name).joined(separator: ", "))")
             Button {
                 let status = showAlternative ? (player.alternativeStatus, Tone.yellow) : player.start(confirmed: confirmed)
                 open(PlayerCardData(shown, lineup: lineup, feed: feed, pos: pos, status: status))

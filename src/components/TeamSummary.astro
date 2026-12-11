@@ -1,4 +1,5 @@
 ---
+import { FAVOURITE } from "../lib/odds.ts";
 import Crest from "./Crest.astro";
 import SectionHead from "./SectionHead.astro";
 import type { SummaryView } from "../lib/summary/compose.ts";
@@ -14,7 +15,7 @@ interface Props {
   class?: string;
 }
 const { view, class: cls } = Astro.props;
-const FAVOURITE = 55;
+
 const dayTime = new Intl.DateTimeFormat("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Berlin" });
 const when = (iso: string) => dayTime.format(new Date(iso)).replace(".,", "");
 /** A number and its "%" never break apart ("38 % zu Null"). */

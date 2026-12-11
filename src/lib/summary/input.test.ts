@@ -66,10 +66,17 @@ describe("summaryInput", () => {
     expect(summaryInput(args(h)).players[0].matchup).toBeUndefined();
   });
 
-  it("works out the reliability once per history and predictions (both stay the same for a whole build)", () => {
-    const h: KbHistory = { ...emptyHistory(), season: "2026/2027" };
-    const a = { ...args(h), predictions: [] };
+  it("works out the reliability once per predictions (they stay the same for a whole build)", () => {
+    const a = { ...args(undefined), predictions: [] };
     expect(summaryInput(a).reliability).toBe(summaryInput({ ...a, now: new Date("2026-11-05T13:00:00Z") }).reliability);
+  });
+
+  it("takes LigaInsider's reliability per club from the same count Liga shows, from three scored elevens on", () => {
+    const eleven = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K"];
+    const club = (wrong: number) => ({ xi: eleven.map((name, id) => ({ id, name: id < wrong ? `X${id}` : name })), confirmed: `${eleven[0]} – ${eleven.slice(1).join(", ")}` });
+    const day = (matchday: number, clubs: Record<string, ReturnType<typeof club>>) => ({ matchday, firstKickoff: "", savedAt: "", clubs });
+    const predictions = [day(1, { bvb: club(0), fcb: club(1) }), day(2, { bvb: club(3) }), day(3, { bvb: club(0) })];
+    expect(summaryInput({ ...args(undefined), predictions }).reliability).toEqual(new Map([["bvb", { matchdays: 3, hits: 10 }]]));
   });
 
   it("takes the first kickoff of the matchday most clubs are on", () => {

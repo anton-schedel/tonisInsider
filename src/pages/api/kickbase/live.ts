@@ -1,7 +1,7 @@
 import type { APIRoute } from "astro";
 import { env } from "cloudflare:workers";
-import { KickbaseAuthError, KickbaseTokenError, login, myEleven, type KbLive } from "../../../lib/kickbase.ts";
-import { relogin, TOKEN_COOKIE } from "../../../lib/session.ts";
+import { login, myEleven, type KbLive } from "../../../lib/kickbase.ts";
+import { withKickbase } from "../../../lib/session.ts";
 import { json } from "../../../lib/http.ts";
 
 export const prerender = false;
@@ -20,20 +20,5 @@ export const GET: APIRoute = async ({ url, cookies }) => {
     for (const p of [...starters, ...bench]) if (p.live) players[p.id] = p.live;
     return { points, players };
   };
-  try {
-    let token = cookies.get(TOKEN_COOKIE)?.value ?? (await relogin(cookies, env.CREDENTIALS_KEY, doLogin));
-    if (!token) return json({ error: "Nicht angemeldet." }, 401);
-    try {
-      return json(await read(token));
-    } catch (err) {
-      if (!(err instanceof KickbaseAuthError)) throw err;
-      token = await relogin(cookies, env.CREDENTIALS_KEY, doLogin);
-      if (!token) return json({ error: "Nicht angemeldet." }, 401);
-      return json(await read(token));
-    }
-  } catch (err) {
-    // Even a fresh token refused (403): not reachable for now, not signed out.
-    if (err instanceof KickbaseAuthError && !(err instanceof KickbaseTokenError)) return json({ error: "Nicht angemeldet." }, 401);
-    return json({ error: "Kickbase ist gerade nicht erreichbar." }, 502);
-  }
+  return withKickbase(cookies, env.CREDENTIALS_KEY, doLogin, read);
 };

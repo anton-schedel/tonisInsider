@@ -53,6 +53,9 @@ describe("predictionScore", () => {
     expect(isOwn(score.surprises[0], [{ club: "bvb", name: "Guirassy" }])).toBe(true);
     expect(isOwn(score.surprises[0], [{ club: "fcb", name: "Guirassy" }])).toBe(false);
     expect(isOwn({ slug: "koe", name: "S. El Mala" }, [{ club: "koe", name: "El Mala" }])).toBe(true);
+    expect(isOwn({ slug: "hsv", name: "Fernandes" }, [{ club: "hsv", name: "Heuer Fernandes" }])).toBe(true);
+    expect(isOwn({ slug: "hsv", name: "Sambi" }, [{ club: "hsv", name: "Sambi Lokonga" }])).toBe(true);
+    expect(isOwn({ slug: "fcu", name: "Rønnow" }, [{ club: "fcu", name: "Rönnow" }])).toBe(true);
   });
 
   it("is empty without confirmed elevens", () => {

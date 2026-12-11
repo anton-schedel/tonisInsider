@@ -12,8 +12,8 @@ export type RivalPlayer = { name: string; reason: string; record?: string };
  * favourite, and of how many players a game with odds was found.
  */
 export type Matchups = { win: number; favourites: number; players: number };
-/** A club counts as favourite from this win chance (as on Mein Team). */
-export const FAVOURITE = 55;
+import { FAVOURITE } from "./odds.ts";
+export { FAVOURITE };
 export type Rival = {
   id: string; name: string; picture?: string; place?: number;
   /** His season points minus yours. */
@@ -108,7 +108,8 @@ export function rivalGaps(players: KbSquadPlayer[], squad: MyPlayer[], lineup: s
     if (worth !== undefined) points.push({ ifStarting: worth, chance: gone ? 0 : out.length + raw.length > before ? 0.5 : 1 });
   }
   // Only for (nearly) a whole eleven: a sum over half of it would say nothing.
-  const expected = points.length >= MIN_EXPECTED ? Math.round(expectedEleven(points) / 10) * 10 : undefined;
+  // Scaled to the players looked at, so an eleven with one unknown isn't a tenth weaker than one without.
+  const expected = points.length >= MIN_EXPECTED ? Math.round((expectedEleven(points) * key.length) / points.length / 10) * 10 : undefined;
   const chances = key.flatMap((r) => (r.win === undefined ? [] : [r.win]));
   const matchups = chances.length >= 7
     ? { win: Math.round(chances.reduce((s, c) => s + c, 0) / chances.length), favourites: chances.filter((c) => c >= FAVOURITE).length, players: chances.length }

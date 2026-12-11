@@ -1,3 +1,5 @@
+import { fold } from "./format.ts";
+import { alternativeNames, alternativesOf } from "../../scraper/types.ts";
 import type { Article, Lineup, LineupPlayer, Ref } from "../../scraper/types.ts";
 import type { KbPlayer, KbSub, KbTeam } from "./kickbase.ts";
 import type { ClubSub } from "./livePoints.ts";
@@ -21,13 +23,22 @@ export type MyPlayer = {
 
 /** Lowercase, strip accents, ß → ss, keep only a–z, 0–9 and single spaces. */
 export function normalize(s: string): string {
-  return s
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/ß/g, "ss")
+  // fold: accents off, and the letters NFD doesn't split (ø, æ, ł, đ …) mapped, so Kickbase's "Rönnow" is
+  // LigaInsider's "Rønnow".
+  return fold(s)
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
+}
+
+/**
+ * Starters of a confirmed eleven (LigaInsider's "Aufstellung von …" before kickoff) are certain: no longer
+ * doubtful or contested. `confirmed`: LigaInsider's ids of the clubs whose eleven is out (lineupNews.ts).
+ */
+export function confirmStarters(players: MyPlayer[], confirmed: Set<number>): MyPlayer[] {
+  return players.map((p) =>
+    p.lineup && confirmed.has(p.lineup.club.id) && (p.status === "start" || p.status === "contested" || p.status === "doubtful")
+      ? { ...p, status: "confirmed" as const, statusLabel: undefined, rival: undefined }
+      : p);
 }
 
 /** Kickbase short names that are not contained in LigaInsider's full club name. Keys are normalised. */
@@ -78,7 +89,7 @@ export function matchPlayer(p: KbPlayer, lineup: Lineup | undefined, roster?: st
     return { kickbase: p, club: lineup.club, lineup, status: "unknown" };
   }
   const starters: LineupPlayer[] = lineup.lines.flat();
-  const alternatives = starters.flatMap((s) => (s.alternative ? [s.alternative] : []));
+  const alternatives = starters.flatMap((s) => alternativesOf(s));
   const starterHits = starters.filter((s) => nameMatches(p.name, s));
   const altHits = alternatives.filter((a) => nameMatches(p.name, a));
   const base = { kickbase: p, club: lineup.club, lineup };
@@ -90,7 +101,7 @@ export function matchPlayer(p: KbPlayer, lineup: Lineup | undefined, roster?: st
       ligainsider: { id: s.id, slug: s.slug, name: s.name, photo: s.photo },
       status: s.status === "doubtful" ? "doubtful" : s.alternative ? "contested" : "start",
       statusLabel: s.statusLabel,
-      ...(s.alternative ? { rival: s.alternative.name } : {}),
+      ...(s.alternative ? { rival: alternativeNames(s) } : {}),
     };
   }
   const a = altHits[0];
@@ -135,7 +146,7 @@ export function pointsByLigaInsiderId(
 ): { points: Record<number, number>; ids: Record<number, string> } {
   const points: Record<number, number> = {};
   const ids: Record<number, string> = {};
-  const refs = lineup.lines.flat().flatMap((p) => [p, ...(p.alternative ? [p.alternative] : [])]);
+  const refs = lineup.lines.flat().flatMap((p) => [p, ...alternativesOf(p)]);
   for (const ref of refs) {
     const hits = kb.filter((k) => nameMatches(k.name, ref));
     if (hits.length !== 1 || refs.filter((r) => nameMatches(hits[0].name, r)).length > 1) continue;
@@ -174,6 +185,7 @@ export function slotPlays(
   const out: Record<number, SlotPlay> = {};
   const started = (ref: Ref) => starters.some((n) => nameMatches(n, ref));
   for (const p of lineup.lines.flat()) {
+    // Only the first alternative has a face on the pitch to turn to.
     const show: SlotPlay["show"] = !started(p) && p.alternative && started(p.alternative) ? "alt" : "main";
     const shown = show === "alt" ? p.alternative! : p;
     const sub = subs.find((x) => nameMatches(x.outName, shown));

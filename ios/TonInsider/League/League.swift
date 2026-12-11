@@ -168,7 +168,8 @@ extension League.Rival {
 func mio(_ amount: Double) -> String {
     let value = abs(amount), sign = amount < 0 ? "−" : ""
     if value < 950_000 { return "\(sign)\(Int((value / 1000).rounded())) Tsd." }
-    let millions = (value / 1_000_000).formatted(.number.precision(.fractionLength(1)).locale(Locale(identifier: "de_DE")))
+    // An exact half goes up, as on the site (Foundation's default is to the even digit).
+    let millions = (value / 1_000_000).formatted(.number.precision(.fractionLength(1)).rounded(rule: .toNearestOrAwayFromZero).locale(Locale(identifier: "de_DE")))
     return "\(sign)\(millions) Mio."
 }
 

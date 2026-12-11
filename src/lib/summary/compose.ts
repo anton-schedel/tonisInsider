@@ -1,6 +1,7 @@
+import { FAVOURITE } from "../odds.ts";
 import { GROUP_LABEL } from "./groups.ts";
 import type { Context, Profile } from "./profile.ts";
-import type { Reliability } from "./reliability.ts";
+import type { Reliability } from "./input.ts";
 import type { Rotation } from "./rotation.ts";
 import type { Form } from "./teamForm.ts";
 import type { Reliance } from "./reliance.ts";
@@ -70,7 +71,7 @@ function matchupClause(p: SummaryPlayer): string {
 
 const where = (home: boolean) => (home ? "zu Hause" : "auswärts");
 
-const FAVOURITE = 55;
+
 /**
  * A clear outsider wins at most one game in five. Not one in four: a game has three ends, and with the draw's
  * quarter the opponent of a 25 % team stands near 50 %, no favourite by our own measure; at 20 % he is one.

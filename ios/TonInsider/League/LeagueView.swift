@@ -53,6 +53,8 @@ struct LeagueView: View {
                 } else {
                     reading
                 }
+                // The way out of Liga also where there is no league to show (signed out, none, not reachable).
+                if model.signedOut || model.league?.managers?.isEmpty != false, model.league != nil || model.signedOut || model.message != nil { hide }
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)

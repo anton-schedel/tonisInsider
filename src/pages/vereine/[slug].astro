@@ -1,4 +1,5 @@
 ---
+import { alternativesOf } from "../../../scraper/types.ts";
 import Base from "../../layouts/Base.astro";
 import Pitch from "../../components/Pitch.astro";
 import FixtureCard from "../../components/FixtureCard.astro";
@@ -24,7 +25,7 @@ export function getStaticPaths() {
 const { lineup, fixture } = Astro.props as { lineup: Lineup; fixture?: ReturnType<typeof toFixtures>[number] };
 // News about players on the pitch (starters and alternatives) are in their cards; the list below keeps the
 // club's own news and those about everyone else.
-const onPitch = new Set(lineup.lines.flat().flatMap((p) => [p.id, ...(p.alternative ? [p.alternative.id] : [])]));
+const onPitch = new Set(lineup.lines.flat().flatMap((p) => [p.id, ...alternativesOf(p).map((a) => a.id)]));
 // Only the last week here (a player's card still lists his older news, e.g. a long injury).
 const NEWS_DAYS = 7;
 const since = Date.now() - NEWS_DAYS * 86_400_000;

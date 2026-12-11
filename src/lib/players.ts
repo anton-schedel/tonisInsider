@@ -1,3 +1,4 @@
+import { alternativesOf } from "../../scraper/types.ts";
 import { articles, lineups, odds, scorers } from "./data.ts";
 import { confirmedClubs } from "./lineupNews.ts";
 import { matchLine, newsByPlayer, rowPosition, startStatus, type CardData } from "./card.ts";
@@ -54,7 +55,7 @@ export function allPlayers(): PlayerEntry[] {
     lineup.lines.forEach((line, i) => line.forEach((p) => {
       const pos = rowPosition(i, rows);
       add(p, 0, { pos, ...startStatus(p, confirmed.has(lineup.club.id)) });
-      if (p.alternative) add(p.alternative, 1, { pos, status: `Alternative zu ${p.name}`, tone: "yellow" });
+      for (const a of alternativesOf(p)) add(a, 1, { pos, status: `Alternative zu ${p.name}`, tone: "yellow" });
     }));
     for (const p of lineup.squad ?? []) add(p, 2, { status: "Nicht in der Startelf", tone: "grey" });
   }

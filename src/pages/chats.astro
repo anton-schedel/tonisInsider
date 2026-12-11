@@ -70,7 +70,6 @@ import Base from "../layouts/Base.astro";
     main.append(top, h("p", "mt-0.5 truncate text-[13px] text-muted", c.lines.mine));
     if (c.lines.status || !c.checked) {
       const status = h("p", `mt-0.5 truncate text-[13px] ${fresh ? "font-semibold text-fg" : "text-muted"}`, c.lines.status || " ");
-      if (!c.checked) status.classList.add("is-loading");
       main.append(status);
     }
     el.append(avatar(c), main);

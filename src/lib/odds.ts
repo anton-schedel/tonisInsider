@@ -48,6 +48,9 @@ export function chancesFor(f: Fixture, events: OddsEvent[] | undefined): Chances
   return found.flipped ? { home: c.away, draw: c.draw, away: c.home } : c;
 }
 
+/** A club counts as favourite from this win chance, everywhere (Mein Team's bars and summary, Liga). */
+export const FAVOURITE = 55;
+
 export type Score = { home: number; away: number; percent: number };
 
 const MAX_GOALS = 10;

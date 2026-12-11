@@ -164,7 +164,18 @@ struct LineupPlayer: Codable, Hashable, Sendable {
     var photo: String?
     var status: Status
     var statusLabel: String?
+    /// The first alternative LigaInsider names for the spot, and every further one (it names up to three).
     var alternative: PlayerRef?
+    var moreAlternatives: [PlayerRef]?
+
+    /// Everyone named as an alternative for the spot, in LigaInsider's order.
+    var alternatives: [PlayerRef] { alternative.map { [$0] + (moreAlternatives ?? []) } ?? [] }
+    /// "Moffi", "Moffi oder Daka", "Zeitler, Vidović oder Ulrich" (scraper/types.ts alternativeNames).
+    var alternativeNames: String {
+        let names = alternatives.map(\.name)
+        guard names.count > 1 else { return names.first ?? "" }
+        return "\(names.dropLast().joined(separator: ", ")) oder \(names[names.count - 1])"
+    }
 
     enum Status: String, Codable, Sendable { case set, doubtful }
 }
@@ -314,7 +325,7 @@ extension LineupPlayer {
     func start(confirmed: Bool) -> (String, Tone) {
         if confirmed { return ("S11", .green) }
         if status == .doubtful { return ("Fraglich\(statusLabel.map { " · \($0)" } ?? "")", .yellow) }
-        if let alternative { return ("Startelf · Alt. \(alternative.name)", .green) }
+        if alternative != nil { return ("Startelf · Alt. \(alternativeNames)", .green) }
         return ("Startelf", .green)
     }
 }
@@ -322,7 +333,7 @@ extension LineupPlayer {
 extension AppFeed {
     /// A club page's news: the last 7 days, without those about players on its pitch (they're in their cards).
     func clubNews(_ lineup: Lineup, now: Date) -> [Article] {
-        let onPitch = Set(lineup.lines.flatMap { $0 }.flatMap { [$0.id] + ($0.alternative.map { [$0.id] } ?? []) })
+        let onPitch = Set(lineup.lines.flatMap { $0 }.flatMap { [$0.id] + $0.alternatives.map(\.id) })
         let since = now.addingTimeInterval(-7 * 86400)
         return visibleArticles(now: now).filter {
             $0.club?.id == lineup.club.id && !($0.player.map { onPitch.contains($0.id) } ?? false) && $0.publishedAt >= since

@@ -1,7 +1,7 @@
 // Mein Team's data: the manager's Kickbase squad matched with LigaInsider, the odds and the matchday summary.
 // The page (src/pages/mein-team.astro) renders it; /api/app/my-team/ serves it to the iOS app (appTeam).
 import { clubTable, KickbaseAuthError, KickbaseTokenError, leagues as fetchLeagues, login, myEleven, squad as fetchSquad, teamRoster, type KbLeague, type KbLive, type KbPlayer, type KbTeam } from "./kickbase.ts";
-import { articlePlayer, mapClubs, matchSquad, pitchLines, type MyPlayer, type StartStatus } from "./match.ts";
+import { articlePlayer, confirmStarters, mapClubs, matchSquad, pitchLines, type MyPlayer, type StartStatus } from "./match.ts";
 import { toFixtures } from "./fixtures.ts";
 import { chancesFor } from "./odds.ts";
 import { matchInsights, type PlayerInsight } from "./scorers.ts";
@@ -94,11 +94,7 @@ export async function myTeamData(args: {
     const rosterMap = new Map(teamIds.flatMap((id) => (rosters.get(id) ? [[id, rosters.get(id)!.names] as const] : [])));
     // Starters of a confirmed XI (LigaInsider's "Aufstellung von …" before kickoff) are certain.
     const confirmed = confirmedClubs(snapshot?.articles ?? [], snapshot?.lineups ?? []);
-    const players = matchSquad(squad, mapClubs(g.__kbTable?.teams ?? [], snapshot?.lineups ?? []), rosterMap).map((p) =>
-      p.lineup && confirmed.has(p.lineup.club.id) && (p.status === "start" || p.status === "contested" || p.status === "doubtful")
-        ? { ...p, status: "confirmed" as const, statusLabel: undefined, rival: undefined }
-        : p,
-    );
+    const players = confirmStarters(matchSquad(squad, mapClubs(g.__kbTable?.teams ?? [], snapshot?.lineups ?? []), rosterMap), confirmed);
     // Odds-based outlook per Kickbase player id; the clean sheet is the player's team's.
     const fixtures = toFixtures(snapshot?.lineups ?? []);
     const insights = new Map<object, ReturnType<typeof matchInsights>>();

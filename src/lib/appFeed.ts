@@ -1,3 +1,4 @@
+import { alternativesOf } from "../../scraper/types.ts";
 import type { Article, Lineup, State } from "../../scraper/types.ts";
 import { withoutPendingHeadings } from "../../scraper/pendingGrades.ts";
 import type { Chances } from "../../scraper/odds.ts";
@@ -54,7 +55,7 @@ export function appFeed(input: { articles: Article[]; pinned: Article[]; lineups
     const mi = matchInsights(f, state.odds, state.scorers);
     for (const l of [f.home, f.away]) {
       for (const p of l?.lines.flat() ?? []) {
-        for (const who of [p, ...(p.alternative ? [p.alternative] : [])]) {
+        for (const who of [p, ...alternativesOf(p)]) {
           const insight = mi?.player(who);
           if (insight && Object.keys(insight).length) insights[who.id] = insight;
         }

@@ -1,5 +1,6 @@
 // How good LigaInsider's predicted elevens are: each one as it was saved before the matchday's first kickoff
 // (scraper/predictions.ts) against the eleven LigaInsider itself reported as confirmed for that game.
+import { alternativesOf } from "../../scraper/types.ts";
 import type { SavedPrediction } from "../../scraper/predictions.ts";
 import { normalize } from "./match.ts";
 
@@ -55,17 +56,21 @@ export function playerRecord(p: PlayerScore): string | undefined {
 /** A player of the manager's own Kickbase squad: his club, his Kickbase name, and LigaInsider's id where it is known. */
 export type OwnPlayer = { club: string; name: string; id?: number };
 
+/** Where Liga keeps your squad for this visit (sessionStorage), for the accuracy page to mark your players. */
+export const OWN_KEY = "ti-liga-own";
+
 /** From this many times on a player is named as one the prediction keeps getting wrong. */
 export const NOTABLE = 2;
 
-/** Whether a scored player is one of the manager's own (same club; LigaInsider's id, or the Kickbase name is his name or surname). */
+/** Whether a scored player is one of the manager's own (same club; LigaInsider's id, or one name is the other's first or last part). */
 export function isOwn(player: Pick<PlayerScore, "slug" | "id" | "name">, own: OwnPlayer[]): boolean {
   const name = normalize(player.name);
   return own.some((o) => {
     if (o.club !== player.slug) return false;
     if (o.id !== undefined && o.id === player.id) return true;
     const mine = normalize(o.name);
-    return mine === name || name.endsWith(` ${mine}`);
+    // "S. El Mala" is Kickbase's "El Mala"; "Fernandes" its "Heuer Fernandes", "Sambi" its "Sambi Lokonga".
+    return mine === name || name.endsWith(` ${mine}`) || mine.endsWith(` ${name}`) || mine.startsWith(`${name} `);
   });
 }
 
@@ -120,18 +125,27 @@ export function predictionScore(predictions: SavedPrediction[]): PredictionScore
         if (started.has(x.name)) one.started++;
       }
       for (const n of names) if (!predicted.has(n)) player(slug, n).surprise++;
+      const backups = new Set<string>();
       for (const x of club.xi) {
-        if (!x.alternative) continue;
-        const one = player(slug, x.name), other = player(slug, x.alternative.name);
-        other.id ??= x.alternative.id;
+        // Everyone named for his spot (LigaInsider names up to three).
+        const others = alternativesOf(x);
+        if (!others.length) continue;
+        const one = player(slug, x.name);
         one.doubted++;
-        other.backup++;
         if (started.has(x.name)) one.doubtedStarted++;
-        // Counted only where he wasn't himself predicted elsewhere in this eleven.
-        if (started.has(x.alternative.name) && !predicted.has(x.alternative.name)) other.backupStarted++;
+        for (const a of others) {
+          // Once per eleven, though LigaInsider may name the same man for two spots.
+          if (backups.has(a.name)) continue;
+          backups.add(a.name);
+          const other = player(slug, a.name);
+          other.id ??= a.id;
+          other.backup++;
+          // Counted only where he wasn't himself predicted elsewhere in this eleven.
+          if (started.has(a.name) && !predicted.has(a.name)) other.backupStarted++;
+        }
         alternatives.named++;
         if (started.has(x.name)) alternatives.first++;
-        else if (started.has(x.alternative.name)) alternatives.alternative++;
+        else if (others.some((a) => started.has(a.name))) alternatives.alternative++;
         else alternatives.neither++;
       }
       const missed = club.xi.filter((x) => !started.has(x.name)).map((x) => x.name);

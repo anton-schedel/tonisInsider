@@ -1,9 +1,36 @@
 import type { APIRoute, AstroCookieSetOptions } from "astro";
-import { forbidden } from "./http.ts";
-import { KickbaseAuthError, type KbLogin } from "./kickbase.ts";
+import { forbidden, json } from "./http.ts";
+import { KickbaseAuthError, KickbaseTokenError, type KbLogin } from "./kickbase.ts";
 import { seal, unseal } from "./vault.ts";
 
 /** Kickbase token. HttpOnly: page scripts can never read it. */
+/**
+ * Runs a read against Kickbase with the caller's session, as a route's answer: with the token from the cookie
+ * (or a fresh login from the kept credentials), once more with a fresh login when Kickbase refuses the token.
+ * 401 when there is no session to be had; 502 when Kickbase can't be reached (also when it refuses even a
+ * fresh token: not reachable for now, not signed out).
+ */
+export async function withKickbase<T>(
+  cookies: Parameters<typeof relogin>[0], key: string | undefined, doLogin: Parameters<typeof relogin>[2], read: (token: string) => Promise<T>,
+): Promise<Response> {
+  const signedOut = () => json({ error: "Nicht angemeldet." }, 401);
+  try {
+    let token = cookies.get(TOKEN_COOKIE)?.value ?? (await relogin(cookies, key, doLogin));
+    if (!token) return signedOut();
+    try {
+      return json(await read(token));
+    } catch (err) {
+      if (!(err instanceof KickbaseAuthError)) throw err;
+      token = await relogin(cookies, key, doLogin);
+      if (!token) return signedOut();
+      return json(await read(token));
+    }
+  } catch (err) {
+    if (err instanceof KickbaseAuthError && !(err instanceof KickbaseTokenError)) return signedOut();
+    return json({ error: "Kickbase ist gerade nicht erreichbar." }, 502);
+  }
+}
+
 export const TOKEN_COOKIE = "kb";
 /** Readable flag so pages can tell Kickbase is signed in. Contains no secret. */
 export const LOGGED_IN_COOKIE = "kbin";

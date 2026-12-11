@@ -96,6 +96,8 @@ const score = predictionScore(state().predictions ?? []);
   import { h } from "../lib/commentUi.ts";
   import { dayKey, initials, kickoff } from "../lib/format.ts";
   import { mio } from "../lib/leagueMoney.ts";
+  import { isUnlocked, lock } from "../lib/premium.ts";
+  import { OWN_KEY } from "../lib/predictionScore.ts";
   import type { LeagueManager, LeagueView } from "../lib/leagueMoneyLoad.ts";
   import { matchupLine, type Matchups, type Rival, type RivalPlayer } from "../lib/leagueRivals.ts";
 
@@ -274,9 +276,7 @@ const score = predictionScore(state().predictions ?? []);
     const root = document.querySelector<HTMLElement>("[data-league-money]");
     if (!root) return;
     // Not unlocked in this browser: there is no such page.
-    let unlocked = false;
-    try { unlocked = localStorage.getItem("ti-premium") === "1"; } catch {}
-    if (!unlocked) return location.replace("/");
+    if (!isUnlocked()) return location.replace("/");
     const mine = ++run;
     const list = root.querySelector<HTMLElement>("[data-league-list]")!;
     const progress = root.querySelector<HTMLElement>("[data-league-progress]")!;
@@ -317,7 +317,7 @@ const score = predictionScore(state().predictions ?? []);
         progress.hidden = true;
         loading.hidden = true;
         // Your own squad, for the accuracy page (liga/trefferquote.astro marks your players).
-        try { sessionStorage.setItem("ti-liga-own", JSON.stringify(data.own ?? [])); } catch {}
+        try { sessionStorage.setItem(OWN_KEY, JSON.stringify(data.own ?? [])); } catch {}
         root.querySelector("[data-league-rivals-list]")!.replaceChildren(...(data.you ? [rivalRow(data.you, true)] : []), ...data.rivals.map((r) => rivalRow(r)));
         const far = root.querySelector<HTMLElement>("[data-league-far]")!;
         // Your own games stand in your row; without one, here.
@@ -356,7 +356,7 @@ const score = predictionScore(state().predictions ?? []);
     }
     // Hidden again: the key goes, and News loads afresh without the tab.
     if (target.closest("[data-league-hide-button]")) {
-      try { localStorage.removeItem("ti-premium"); } catch {}
+      lock();
       location.assign("/");
     }
   });

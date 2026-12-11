@@ -1,3 +1,5 @@
+import * as cheerio from "cheerio";
+import { alternativeNames, alternativesOf } from "../types.ts";
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -50,6 +52,23 @@ describe("parseClubPage", () => {
     });
     expect(schlotterbeck.alternative).toMatchObject({ id: 7791, name: "Bensebaini" });
     expect(l.lines[0][0]).toMatchObject({ name: "Kobel", status: "set", alternative: undefined });
+  });
+
+  it("reads every alternative of a spot: LigaInsider names up to three", () => {
+    // The fixture has one alternative per spot: Conté's is put in twice more under other names, as the live page has it.
+    const $ = cheerio.load(fx("club-tsg.html"));
+    const column = $(".stadium_container_bg .player_position_column").filter((_, c) => $(c).children(".sub_child").length === 2).first();
+    const second = column.children(".sub_child").eq(1);
+    for (const [id, name] of [[111, "Zweiter"], [222, "Dritter"]] as const) {
+      const more = second.clone();
+      more.find(".player_name a").attr("href", `/zweiter-dritter_${id}/`).text(name);
+      column.append(more);
+    }
+    const spot = parseClubPage($.html(), TSG, NOW).lines.flat().find((p) => p.moreAlternatives)!;
+    expect(spot.alternative).toBeDefined();
+    expect(spot.moreAlternatives?.map((a) => a.name)).toEqual(["Zweiter", "Dritter"]);
+    expect(alternativesOf(spot)).toHaveLength(3);
+    expect(alternativeNames(spot)).toBe(`${spot.alternative!.name}, Zweiter oder Dritter`);
   });
 
   it("keeps an alternative even when the player has no status icon", () => {

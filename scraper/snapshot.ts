@@ -1,3 +1,4 @@
+import { alternativesOf } from "./types.ts";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { HttpError, type Fetcher } from "./fetch.ts";
@@ -49,7 +50,7 @@ export function referencedImages(s: Pick<Snapshot, "articles" | "lineups">): str
   for (const a of s.articles) { add(a.player?.photo); add(a.club?.crest); add(a.banner ?? undefined); }
   for (const l of s.lineups) {
     add(l.club.crest);
-    for (const p of l.lines.flat()) { add(p.photo); add(p.alternative?.photo); }
+    for (const p of l.lines.flat()) { add(p.photo); for (const a of alternativesOf(p)) add(a.photo); }
   }
   return [...paths];
 }

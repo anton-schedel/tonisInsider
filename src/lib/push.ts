@@ -1,3 +1,4 @@
+import { alternativesOf } from "../../scraper/types.ts";
 import type { Article, Lineup } from "../../scraper/types.ts";
 import { toFixtures } from "./fixtures.ts";
 import { confirmedLineup } from "./lineupNews.ts";
@@ -52,7 +53,7 @@ export function pushFeed(articles: Article[], lineups: Lineup[], now: Date): Pus
   for (const l of lineups) {
     for (const p of l.lines.flat()) {
       names[p.id] = { name: p.name, club: l.club.id };
-      if (p.alternative) names[p.alternative.id] = { name: p.alternative.name, club: l.club.id };
+      for (const a of alternativesOf(p)) names[a.id] = { name: a.name, club: l.club.id };
     }
   }
   const club = (l: Lineup): PushClub => ({ id: l.club.id, slug: l.club.slug, name: l.club.name });

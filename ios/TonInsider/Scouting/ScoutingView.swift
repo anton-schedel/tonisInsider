@@ -37,7 +37,7 @@ extension AppFeed {
                 for p in line {
                     let pos = rowPosition(i, rows: lineup.lines.count)
                     add(PlayerRef(id: p.id, slug: p.slug, name: p.name, photo: p.photo), rank: 0, pos: pos, status: p.start(confirmed: confirmedXI))
-                    if let alt = p.alternative { add(alt, rank: 1, pos: pos, status: ("Alternative zu \(p.name)", .yellow)) }
+                    for alt in p.alternatives { add(alt, rank: 1, pos: pos, status: ("Alternative zu \(p.name)", .yellow)) }
                 }
             }
             for p in lineup.squad ?? [] { add(p, rank: 2, pos: nil, status: ("Nicht in der Startelf", .grey)) }

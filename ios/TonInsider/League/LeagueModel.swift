@@ -31,7 +31,8 @@ final class LeagueModel {
         request += 1
         let mine = request
         loading = true
-        defer { if mine == request { loading = false; progress = nil } }
+        // Whatever ends the asking (an error, another load): the outlook's grey lines don't stay.
+        defer { if mine == request { loading = false; progress = nil; if league?.analysis == .pending { league?.analysis = nil } } }
         do {
             guard let fresh = try await read(mine) else { return }
             signedOut = false

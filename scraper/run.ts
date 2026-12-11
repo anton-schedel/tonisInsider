@@ -1,3 +1,4 @@
+import { alternativesOf } from "./types.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { HttpError, type Fetcher } from "./fetch.ts";
@@ -361,16 +362,14 @@ export async function run({ store, fetcher, publicDir, now, codeVersion, oddsApi
         lineup.club.crest = await ensureImage(fetcher, publicDir, "clubs", club.id, mediumCrest(club.crestUrl));
         for (const p of lineup.lines.flat()) {
           p.photo = await ensureImage(fetcher, publicDir, "players", p.id, p.photoUrl);
-          if (p.alternative) {
-            p.alternative.photo = await ensureImage(fetcher, publicDir, "players", p.alternative.id, p.alternative.photoUrl);
-          }
+          for (const a of alternativesOf(p)) a.photo = await ensureImage(fetcher, publicDir, "players", a.id, a.photoUrl);
         }
         // Squad photos: LigaInsider names them like the lineup's (<player slug>-<club>-<season>.jpg). Each player
         // is tried once; a miss (some are spelled differently) stays without photo and isn't asked for again.
         const pattern = lineup.lines.flat().map((p) => p.photoUrl?.match(new RegExp(`^(.*/)${p.slug}(-[^/]+\\.jpg)$`))).find(Boolean);
         const known = new Map([
           ...(before?.squad ?? []).map((p) => [p.id, p.photo] as const),
-          ...lineup.lines.flat().flatMap((p) => [[p.id, p.photo] as const, ...(p.alternative ? [[p.alternative.id, p.alternative.photo] as const] : [])]),
+          ...lineup.lines.flat().flatMap((p) => [[p.id, p.photo] as const, ...alternativesOf(p).map((a) => [a.id, a.photo] as const)]),
         ]);
         for (const p of lineup.squad ?? []) {
           if (known.has(p.id)) p.photo = known.get(p.id);

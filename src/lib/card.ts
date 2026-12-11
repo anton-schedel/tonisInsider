@@ -1,3 +1,4 @@
+import { alternativeNames } from "../../scraper/types.ts";
 import type { Article, Lineup, LineupPlayer, NewsType } from "../../scraper/types.ts";
 import type { PlayerInsight } from "./scorers.ts";
 import { kickoffDay, time } from "./format.ts";
@@ -32,7 +33,7 @@ export type CardNews = { id: number; title: string; type: NewsType; at: string }
 export function startStatus(p: LineupPlayer, confirmed: boolean): { status: string; tone: CardData["tone"] } {
   if (confirmed) return { status: "S11", tone: "green" };
   if (p.status === "doubtful") return { status: `Fraglich${p.statusLabel ? ` · ${p.statusLabel}` : ""}`, tone: "yellow" };
-  if (p.alternative) return { status: `Startelf · Alt. ${p.alternative.name}`, tone: "green" };
+  if (p.alternative) return { status: `Startelf · Alt. ${alternativeNames(p)}`, tone: "green" };
   return { status: "Startelf", tone: "green" };
 }
 

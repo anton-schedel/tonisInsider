@@ -30,13 +30,16 @@ export function parseClubPage(html: string, club: ClubRef, now: Date): Lineup {
       const subs = $(col).children(".sub_child");
       const main = readPlayer(subs.length ? subs.eq(0) : $(col));
       if (!main) return;
-      const alt = subs.length > 1 ? readPlayer(subs.eq(1)) : undefined;
+      // Everyone after the first is an alternative: LigaInsider names up to three for one spot.
+      const alts = subs.slice(1).map((_, sub) => readPlayer($(sub))).get().filter((a): a is PlayerBits => !!a && a.id !== main.id)
+        .map((a) => ({ id: a.id, slug: a.slug, name: a.name, photoUrl: a.photoUrl }));
       line.push({
         id: main.id, slug: main.slug, name: main.name,
         photoUrl: main.photoUrl,
         status: main.statusLabel ? "doubtful" : "set",
         statusLabel: main.statusLabel,
-        alternative: alt ? { id: alt.id, slug: alt.slug, name: alt.name, photoUrl: alt.photoUrl } : undefined,
+        alternative: alts[0],
+        ...(alts.length > 1 ? { moreAlternatives: alts.slice(1) } : {}),
       });
     });
     if (line.length) lines.push(line);

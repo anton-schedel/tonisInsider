@@ -1,9 +1,10 @@
 import type { APIRoute } from "astro";
 import { env } from "cloudflare:workers";
-import { clubTable, KickbaseAuthError, KickbaseTokenError, leagues, leagueStart, login, myEleven, managerLineup, managerSquad, managerTransfers, myBalance, ranking, type KbSquadPlayer } from "../../../lib/kickbase.ts";
+import { clubTable, leagues, leagueStart, login, myEleven, managerLineup, managerSquad, managerTransfers, myBalance, ranking, type KbSquadPlayer } from "../../../lib/kickbase.ts";
 import { toFixtures } from "../../../lib/fixtures.ts";
 import { contenders, rivalGaps, versus, type Rival } from "../../../lib/leagueRivals.ts";
-import { mapClubs, matchSquad, type MyPlayer } from "../../../lib/match.ts";
+import { confirmStarters, mapClubs, matchSquad, type MyPlayer } from "../../../lib/match.ts";
+import { confirmedClubs } from "../../../lib/lineupNews.ts";
 import { chancesFor } from "../../../lib/odds.ts";
 import { loadSnapshot } from "../../../lib/snapshotServer.ts";
 import { askClaude } from "../../../lib/claude.ts";
@@ -14,7 +15,7 @@ import { matchInsights } from "../../../lib/scorers.ts";
 import { isOwn, playerRecord, predictionScore } from "../../../lib/predictionScore.ts";
 import { advance, leagueView, STATE_VERSION, type LeagueState } from "../../../lib/leagueMoneyLoad.ts";
 import { loadKbHistory } from "../../../lib/kbHistoryServer.ts";
-import { KB_USER_ID_COOKIE, LEAGUE_COOKIE, relogin, TOKEN_COOKIE } from "../../../lib/session.ts";
+import { KB_USER_ID_COOKIE, LEAGUE_COOKIE, withKickbase } from "../../../lib/session.ts";
 import { json, later } from "../../../lib/http.ts";
 
 export const prerender = false;
@@ -24,6 +25,8 @@ export const prerender = false;
  * step adds one per manager (his squad) and a few more.
  */
 const BUDGET = 30;
+/** How long a claim on the outlook holds (see below): longer than a model takes to write it. */
+const CLAIM_MS = 3 * 60_000;
 
 /**
  * GET /api/kickbase/league/[?league=<id>]: what every manager of the logged-in manager's league has in the bank
@@ -38,7 +41,9 @@ export const GET: APIRoute = async ({ url, cookies, locals }) => {
   if (!db) return json({ error: "Nicht verfügbar." }, 503);
   const doLogin = (email: string, password: string) => login(fetch, email, password);
   const read = async (token: string) => {
-    const league = wanted ?? (await leagues(fetch, token))[0]?.id;
+    // Only a league he is in (as Mein Team picks it): a cookie from a league he has left falls back to his first.
+    const member = await leagues(fetch, token);
+    const league = (member.find((l) => l.id === wanted) ?? member[0])?.id;
     if (!league) return { done: true, name: "", day: 0, managers: [], notes: [], rivals: [] };
     const row = await db.prepare("SELECT data FROM league_money WHERE league = ?").bind(league).first<{ data: string }>();
     const stored = row ? (JSON.parse(row.data) as LeagueState) : undefined;
@@ -65,6 +70,8 @@ export const GET: APIRoute = async ({ url, cookies, locals }) => {
       Object.fromEntries(Object.entries(squads).map(([id, s]) => [id, s.map((p) => p.id)])));
     const me = view.managers.find((m) => m.me);
     const clubs = mapClubs(table, snapshot?.lineups ?? []);
+    // Clubs whose eleven is out: their starters are certain, as on Mein Team.
+    const confirmed = confirmedClubs(snapshot?.articles ?? [], snapshot?.lineups ?? []);
     // The chance that a player's club wins its next game, by the bookmakers (as on Mein Team).
     const fixtures = toFixtures(snapshot?.lineups ?? []);
     const winOf = (p: MyPlayer) => {
@@ -92,14 +99,15 @@ export const GET: APIRoute = async ({ url, cookies, locals }) => {
         cleanSheet: home ? sheets.home : sheets.away, opponentCleanSheet: home ? sheets.away : sheets.home,
       };
     };
-    // A player the season's history doesn't know: Kickbase's own average for him.
+    // A player the season's history doesn't know: Kickbase's own average for him, else his position's (a new
+    // signing counts like an average player, not as nothing: elevens are compared by their sums).
     const ifStarting = (p: KbSquadPlayer, li: MyPlayer | undefined) =>
-      (points && expectedIfStarting(points, p.id, li && oddsOf(li))) ?? (p.average > 0 ? p.average : undefined);
+      (points && expectedIfStarting(points, p.id, li && oddsOf(li))) ?? (p.average > 0 ? p.average : points?.positionMean[p.position]);
     /** A manager's eleven: what it is missing and how its games look. */
     const gapsOf = (id: string) => {
       const squad = squads[id];
       if (!squad) return undefined;
-      const matched = matchSquad(squad, clubs);
+      const matched = confirmStarters(matchSquad(squad, clubs), confirmed);
       // The ranking has everyone's eleven of the last matchday; your own is the one you have set up now.
       const fielded = id === me?.id && eleven?.starters.length ? eleven.starters.map((p) => p.id) : step.ranking.managers.find((r) => r.id === id)?.lineup;
       return rivalGaps(squad, matched, fielded, matched.map(winOf), recordOf, ifStarting);
@@ -130,43 +138,38 @@ export const GET: APIRoute = async ({ url, cookies, locals }) => {
       const kept = await db.prepare("SELECT text, created_at FROM league_analysis WHERE league = ? AND manager = ? AND day = ?")
         .bind(league, me.id, day).first<{ text: string; created_at: string }>();
       // Written only when the matchday is near (lib/leagueAnalysis.ts outlookStep), from the clubs' next games.
-      const next = outlookStep(kept?.created_at, (snapshot?.lineups ?? []).flatMap((l) => (l.kickoff ? [l.kickoff] : [])), Date.now());
+      // A row without text is a claim: someone is having it written right now (a model takes about 20 s, and
+      // the page asks again every 5). A claim that old was lost, and is taken over.
+      const claimed = kept?.text === "";
+      const beingWritten = claimed && Date.now() - Date.parse(kept!.created_at) < CLAIM_MS;
+      const next = outlookStep(claimed ? undefined : kept?.created_at, (snapshot?.lineups ?? []).flatMap((l) => (l.kickoff ? [l.kickoff] : [])), Date.now());
       if (next.step === "wait") analysisFrom = next.from;
       else if (next.step === "show") {
         analysis = JSON.parse(kept!.text) as string[];
         analysisAt = kept!.created_at;
-      } else {
+      } else if (beingWritten) analysis = "pending";
+      else {
         analysis = "pending";
+        const upsert = "INSERT INTO league_analysis (league, manager, day, text, created_at) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(league, manager, day) DO UPDATE SET text = ?4, created_at = ?5";
+        await db.prepare(upsert).bind(league, me.id, day, "", new Date().toISOString()).run();
         const prompt = analysisPrompt({ day, managers: view.managers, rivals, far: close.far, mine });
         const written = claudeKey
           ? askClaude(claudeKey, prompt).then((answer) => (console.log(`league analysis: claude, ${answer.inputTokens} in, ${answer.outputTokens} out`), answer.text))
           : askModel(model!, prompt, fetch, 60_000);
         later(locals)(written.then(async (raw) => {
           const text = analysisText(raw);
-          if (!text.length) return;
-          await db.prepare("INSERT INTO league_analysis (league, manager, day, text, created_at) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(league, manager, day) DO UPDATE SET text = ?4, created_at = ?5")
-            .bind(league, me.id, day, JSON.stringify(text), new Date().toISOString()).run();
-        }).catch((err: Error) => console.error(`league analysis: ${err.message}`)));
+          if (!text.length) throw new Error("empty answer");
+          await db.prepare(upsert).bind(league, me.id, day, JSON.stringify(text), new Date().toISOString()).run();
+        }).catch(async (err: Error) => {
+          console.error(`league analysis: ${err.message}`);
+          // The claim goes, so the next look tries again.
+          await db.prepare("DELETE FROM league_analysis WHERE league = ? AND manager = ? AND day = ? AND text = ''").bind(league, me.id, day).run().catch(() => undefined);
+        }));
       }
     }
     // you: your own eleven, shown above your rivals'.
     const you = me && mine ? { id: me.id, name: me.name, picture: me.picture, gap: 0, ...mine } : undefined;
     return { done: true, ...view, rivals, own, ...(you ? { you } : {}), ...(mine?.matchups ? { matchups: mine.matchups } : {}), ...(close.far ? { far: close.far } : {}), ...(analysis ? { analysis } : {}), ...(analysisAt ? { analysisAt } : {}), ...(analysisFrom ? { analysisFrom } : {}) };
   };
-  try {
-    let token = cookies.get(TOKEN_COOKIE)?.value ?? (await relogin(cookies, env.CREDENTIALS_KEY, doLogin));
-    if (!token) return json({ error: "Nicht angemeldet." }, 401);
-    try {
-      return json(await read(token));
-    } catch (err) {
-      if (!(err instanceof KickbaseAuthError)) throw err;
-      token = await relogin(cookies, env.CREDENTIALS_KEY, doLogin);
-      if (!token) return json({ error: "Nicht angemeldet." }, 401);
-      return json(await read(token));
-    }
-  } catch (err) {
-    // Even a fresh token refused (403): not reachable for now, not signed out.
-    if (err instanceof KickbaseAuthError && !(err instanceof KickbaseTokenError)) return json({ error: "Nicht angemeldet." }, 401);
-    return json({ error: "Kickbase ist gerade nicht erreichbar." }, 502);
-  }
+  return withKickbase(cookies, env.CREDENTIALS_KEY, doLogin, read);
 };

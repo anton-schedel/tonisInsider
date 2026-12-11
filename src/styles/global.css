@@ -126,7 +126,7 @@ html {
 .poll-fill.is-best { background: color-mix(in srgb, var(--fg) 16%, transparent); }
 .poll-choice {
   display: block; width: 100%; min-height: 44px; border: 0; cursor: pointer;
-  background: var(--bg); color: inherit; font: inherit; text-align: left; text-decoration: none;
+  background: var(--bg); color: inherit; font-family: inherit; text-align: left; text-decoration: none;
 }
 .vote-btn {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
@@ -259,6 +259,9 @@ html {
 .dot-yellow { background: var(--yellow-dot); }
 .dot-red { background: var(--red-fg); }
 .dot-muted { background: var(--muted); }
+/* The legend sits under the pitch, outside its colours: its dots take the ones the pitch uses. */
+.legend-dot.dot-red { background: #ff6961; }
+.legend-dot.dot-muted { background: rgba(255, 255, 255, 0.7); box-shadow: inset 0 0 0 1px var(--hairline); }
 
 /* Player card (PlayerCard.astro): a sheet from the bottom on phones, centred on wide screens. */
 .player-card {
@@ -466,7 +469,7 @@ nav.no-tab .tab-pill { opacity: 0; }
   transition: transform 280ms var(--ease-glide);
   will-change: transform;
 }
-.seg > button { position: relative; z-index: 1; color: var(--muted); transition: color 180ms ease; }
+.seg > button { position: relative; z-index: 1; color: var(--muted); transition: color 180ms ease, scale 200ms var(--ease-soft); }
 /* The usual size of a choice (a layer below the utilities, so a smaller control can set its own). */
 @layer components { .seg > button { padding: 8px 0; border-radius: 8px; font-size: 14px; font-weight: 600; } }
 .seg > button[aria-pressed="true"] { color: var(--fg); }
@@ -510,7 +513,7 @@ nav.no-tab .tab-pill { opacity: 0; }
 .scout-add {
   display: flex; align-items: center; justify-content: center; flex-shrink: 0;
   width: 32px; height: 32px; border-radius: 999px; background: var(--surface); color: var(--fg);
-  transition: background-color 180ms ease, color 180ms ease, transform 180ms ease;
+  transition: background-color 180ms ease, color 180ms ease, transform 180ms ease, scale 200ms var(--ease-soft);
 }
 .scout-add.is-done { background: var(--fg); color: var(--bg); transform: scale(1.06); }
 .scout-add:disabled:not(.is-done) { opacity: 0.4; }
@@ -570,7 +573,7 @@ html:not([data-navigated]) .enter {
 .swap { -webkit-tap-highlight-color: transparent; cursor: pointer; }
 .swap-face {
   grid-area: 1 / 1;
-  transition: transform 260ms var(--ease-soft), opacity 200ms ease;
+  transition: transform 260ms var(--ease-soft), opacity 200ms ease, scale 200ms var(--ease-soft);
 }
 .swap-alt, .swap[data-flipped] .swap-face:not(.swap-alt) { opacity: 0; transform: rotateY(90deg) scale(0.9); pointer-events: none; }
 .swap[data-flipped] .swap-alt { opacity: 1; transform: none; pointer-events: auto; }
@@ -666,8 +669,10 @@ html:not([data-navigated]) .enter {
    .press-row  list rows: a soft highlight behind the row; whole blocks of text don't shrink.
    Uses the separate `scale` property, so it never fights an element's own transform (flips, sheets).
    Pressing is near-instant; letting go eases back. */
+/* :where: without weight, so a class with a transition of its own keeps it (the lineup flip lost its turn to this
+   rule for weeks). Such a class lists `scale` in its own transition to keep the eased release. */
+:where(.press) { transition: scale 200ms var(--ease-soft), background-color 150ms ease, color 150ms ease; }
 .press {
-  transition: scale 200ms var(--ease-soft), background-color 150ms ease, color 150ms ease;
   -webkit-user-select: none;
   user-select: none;
 }
@@ -758,7 +763,7 @@ html:not([data-navigated]) .enter {
     display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: 12px;
     height: 44px; padding: 0 12px; border-radius: 12px;
     font-size: 15px; font-weight: 500; line-height: 1.2;
-    transition: background-color 180ms var(--ease-soft), color 150ms;
+    transition: background-color 180ms var(--ease-soft), color 150ms, scale 200ms var(--ease-soft);
   }
   .tabbar .tab-item svg { width: 22px; height: 22px; flex: none; }
   .tabbar .tab-item.is-active { background: var(--surface); font-weight: 600; }

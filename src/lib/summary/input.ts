@@ -6,7 +6,7 @@ import type { KbTeam } from "../kickbase.ts";
 import { mapClubs, type MyPlayer, type StartStatus } from "../match.ts";
 import { toFixtures } from "../fixtures.ts";
 import { contextOf, matchupIndex, MIN_FORM_GAMES, profileOf, venueIndex } from "./profile.ts";
-import { reliabilityByClub, type Reliability } from "./reliability.ts";
+import { predictionScore } from "../predictionScore.ts";
 import { rotationRisk } from "./rotation.ts";
 import { formBefore } from "./teamForm.ts";
 import { relianceNorms, relianceOf, type Reliance } from "./reliance.ts";
@@ -22,7 +22,10 @@ const OUT_OF_XI: Partial<Record<StartStatus, string>> = { alternative: "nur Alte
  * The history and the snapshot's predictions are read once per Worker isolate and build, so the reliability
  * (tens of ms by the end of a season) is worked out once for them too, not on every page load.
  */
-const reliabilityCache = new WeakMap<KbHistory, { predictions: SavedPrediction[]; result: Map<string, Reliability> }>();
+const reliabilityCache = new WeakMap<SavedPrediction[], Map<string, Reliability>>();
+export const MIN_MATCHDAYS = 3;
+/** hits: how many of LigaInsider's 11 predicted starters started, on average. */
+export type Reliability = { matchdays: number; hits: number };
 const weekday = (iso: string) => new Intl.DateTimeFormat("de-DE", { weekday: "long", timeZone: "Europe/Berlin" }).format(new Date(iso));
 
 /** The matchday most clubs' lineups are on (a club still showing last weekend doesn't count). */
@@ -114,17 +117,20 @@ export function summaryInput(args: {
     now: args.now,
     firstKickoff: lineups.filter((l) => l.matchday === matchday && l.kickoff).map((l) => l.kickoff!).sort()[0],
     players,
-    reliability: history ? reliabilityOnce(history, args.predictions, (slug) => kbTeamOf.get(slug)) : new Map(),
+    reliability: reliabilityOnce(args.predictions),
   };
 }
 
-function reliabilityOnce(history: KbHistory, predictions: SavedPrediction[], kbTeamOf: (slug: string) => string | undefined): Map<string, Reliability> {
-  const cached = reliabilityCache.get(history);
-  if (cached?.predictions === predictions) return cached.result;
-  const result = reliabilityByClub(predictions, history, kbTeamOf);
-  reliabilityCache.set(history, { predictions, result });
+/** Per club: how many of its 11 predicted starters started, on average (lib/predictionScore.ts, as Liga shows it); from MIN_MATCHDAYS scored elevens on. */
+function reliabilityOnce(predictions: SavedPrediction[]): Map<string, Reliability> {
+  const cached = reliabilityCache.get(predictions);
+  if (cached) return cached;
+  const result = new Map(predictionScore(predictions).clubs.filter((c) => c.lineups.length >= MIN_MATCHDAYS)
+    .map((c) => [c.slug, { matchdays: c.lineups.length, hits: c.average }]));
+  reliabilityCache.set(predictions, result);
   return result;
 }
+
 
 /** The position lines change only with the history: worked out once per history (per build). */
 const normsCache = new WeakMap<KbHistory, Map<number, Record<Reliance, number>>>();

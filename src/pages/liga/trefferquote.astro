@@ -26,6 +26,7 @@ const notable = [
 ---
 {/* Part of Liga (seven taps on the build number): a browser without the key is sent to News. */}
 <Base title="Trefferquote" tab="liga" back={{ href: "/liga/", label: "Liga" }}>
+  {/* Before the page shows, so it can't import: the key is lib/premium.ts PREMIUM_KEY. */}
   <script is:inline>
     try { if (localStorage.getItem("ti-premium") !== "1") location.replace("/"); } catch { location.replace("/"); }
   </script>
@@ -141,12 +142,12 @@ const notable = [
 </Base>
 
 <script>
-  import { isOwn, type OwnPlayer } from "../../lib/predictionScore.ts";
+  import { isOwn, OWN_KEY, type OwnPlayer } from "../../lib/predictionScore.ts";
 
   /** Marks your own players in the lists (your squad as Liga last read it). */
   function mark() {
     let own: OwnPlayer[] = [];
-    try { own = JSON.parse(sessionStorage.getItem("ti-liga-own") ?? "[]") as OwnPlayer[]; } catch {}
+    try { own = JSON.parse(sessionStorage.getItem(OWN_KEY) ?? "[]") as OwnPlayer[]; } catch {}
     for (const li of document.querySelectorAll<HTMLElement>("[data-player]")) {
       const mine = isOwn({ slug: li.dataset.slug!, id: li.dataset.id ? Number(li.dataset.id) : undefined, name: li.dataset.name! }, own);
       li.querySelector<HTMLElement>("[data-own-mark]")!.hidden = !mine;

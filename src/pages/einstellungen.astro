@@ -102,6 +102,7 @@ const errors: Record<string, string> = {
 
   <script>
     import { pushSettings } from "../lib/pushClient.ts";
+    import { isUnlocked, unlock } from "../lib/premium.ts";
     document.addEventListener("astro:page-load", () => void pushSettings(document));
 
     // Seven taps on the build number, none more than 1.5 s after the last.
@@ -114,11 +115,8 @@ const errors: Record<string, string> = {
       last = now;
       if (taps < TAPS) return;
       taps = 0;
-      // Already unlocked: nothing happens (there is no way back from here; it stays until the browser's data goes).
-      try {
-        if (localStorage.getItem("ti-premium") === "1") return;
-        localStorage.setItem("ti-premium", "1");
-      } catch { return; }
+      // Already unlocked: nothing happens (the way back is "Liga ausblenden" on Liga itself).
+      if (isUnlocked() || !unlock()) return;
       // The sheet, whose button loads Liga afresh (with the tab in the bar).
       document.querySelector<HTMLElement>("[data-premium-sheet]")!.hidden = false;
     });
